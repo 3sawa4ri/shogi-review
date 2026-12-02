@@ -209,3 +209,6 @@ IndexedDB の templates を種類ごとに `templates/<種類>/vectors.json`（`
 - 将棋クエストの駒台が盤の上下にある画面（詰めチャレの出題画面など）に対応。handBlobs は盤の左右に加えて上下も探し、上が後手・下が先手。学習時の並びは左から 歩→香→桂…。
 - 手本の追加配布: templates/<profile>/extra-<番号>.json を、端末ごとに kv の seedExtra:<profile> で一度だけ足す（EXTRA の番号を上げると配布）。
   quest の extra-1 は駒の絵柄が違う画面（labtest の quest2）から作った。作り方は labtest/export_quest_extra.py。
+- 駒台の駒の切り出し（handCell）で、駒の外の背景と枚数の赤い数字を駒の木の色で塗りつぶしてから照合する（ウォーズは手本との相性で従来どおり: cleanHand: false）。
+  盤の上の駒台（後手）の数字は駒の左上に出る。digitCrop の盤の左端による制限は左右の駒台のときだけにした。
+  手本のない数字（4〜9）は、ブラウザの字体で描いた数字で補う（synthDigits）。labtest の quest3 で持ち駒すべて一致（extra-2 を作る前から）。

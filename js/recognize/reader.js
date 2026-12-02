@@ -21,7 +21,7 @@ import { Position, base, promoted, TOTAL, HAND_ORDER, P, K, G } from '../shogi.j
 export const PROFILES = {
   auto: { name: '自動で判別', auto: true },
   quest: { name: '将棋クエスト', method: 'wood', hands: 'auto', digit: 'red', turn: 'bottom', inkEmpty: 0.035, inset: 0.06, frame: 0.05 },
-  wars: { name: '将棋ウォーズ', method: 'wood', hands: 'auto', digit: 'yellow', digitAt: 'right', turn: 'lastmove', inkEmpty: 0.035, inset: 0.06, frame: 0.4 },
+  wars: { name: '将棋ウォーズ', cleanHand: false, method: 'wood', hands: 'auto', digit: 'yellow', digitAt: 'right', turn: 'lastmove', inkEmpty: 0.035, inset: 0.06, frame: 0.4 },
   kiou: { name: '棋桜', method: 'wood', hands: 'auto', digit: 'red', turn: 'lastmove', inkEmpty: 0.035, inset: 0.06 },
   book: { name: '書籍・図面', method: 'paper', hands: 'manual', digit: 'red', turn: 'ask', inkEmpty: 0.02, inset: 0.12, align: true, feat: 'mix', inkRel: 0.7 },
   photo: { name: '実物の盤の写真', method: 'photo', hands: 'manual', digit: 'red', turn: 'ask', inkEmpty: 0.004, inset: 0.1, align: true, occupy: 0.3, feat: 'hog' },
@@ -514,7 +514,7 @@ function digitPixel(r, g, b, color) {
   return r > 150 && g < r * 0.6 && b < r * 0.6;
 }
 
-function handBlobs(img, g, prof) {
+export function handBlobs(img, g, prof) {
   const hv = I.hsv(img);
   const gx0 = Math.min(g.quad[0][0], g.quad[3][0]), gx1 = Math.max(g.quad[1][0], g.quad[2][0]);
   const gy0 = Math.min(g.quad[0][1], g.quad[1][1]), gy1 = Math.max(g.quad[2][1], g.quad[3][1]);
@@ -559,15 +559,35 @@ function handBlobs(img, g, prof) {
   return { blobs: out, cw, ch, bx0: gx0, bx1: gx1 }; // 数字は盤の縁にかかってもよいので、罫線の位置を返す
 }
 
-function handCell(img, b, cw, ch) {
-  return I.crop(img, b.cx - cw / 2 + cw * 0.06, b.cy - ch / 2 + ch * 0.06, b.cx + cw / 2 - cw * 0.06, b.cy + ch / 2 - ch * 0.06);
+// 駒台の駒の切り出し。駒の外（駒台の背景）と枚数の赤い数字は、駒の木の色で塗りつぶす（墨と間違えないように）
+export function handCell(img, b, cw, ch, clean = true) {
+  const c = I.crop(img, b.cx - cw / 2 + cw * 0.06, b.cy - ch / 2 + ch * 0.06, b.cx + cw / 2 - cw * 0.06, b.cy + ch / 2 - ch * 0.06);
+  if (!clean) return c;
+  const hv = I.hsv(c), n = c.w * c.h;
+  const wood = I.inRange(hv, [8, 40, 150], [32, 220, 255]);
+  const ws = [];
+  for (let i = 0; i < n; i += 3) if (wood[i]) ws.push(i);
+  if (ws.length * 3 < n * 0.15) return c;
+  const pc = [0, 1, 2].map(k => I.median(ws.map(i => c.d[i * 4 + k])));
+  const paint = i => { c.d[i * 4] = pc[0]; c.d[i * 4 + 1] = pc[1]; c.d[i * 4 + 2] = pc[2]; };
+  for (let y = 0; y < c.h; y++) {
+    let a = -1, z = -1;
+    for (let x = 0; x < c.w; x++) if (wood[y * c.w + x]) { if (a < 0) a = x; z = x; }
+    for (let x = 0; x < c.w; x++) {
+      const i = y * c.w + x;
+      if (a < 0 || x < a || x > z) paint(i);
+      else { const r = c.d[i * 4], g = c.d[i * 4 + 1], bb = c.d[i * 4 + 2]; if (r > 150 && g < r * 0.6 && bb < r * 0.6) paint(i); }
+    }
+  }
+  return c;
 }
 
 // 枚数の数字のあたりを切り出す（駒の右下〜右横。後手は回転して左上のこともある）
 function digitCrop(img, b, cw, ch, color, bx0 = -1e9, at = 'overlap') {
   const [x0, y0, x1, y1] = b.box;
   // 盤の左にある駒台では、数字の探索範囲を盤にかからないようにする
-  const lim = x => (b.side === 1 ? Math.min(x, bx0) : x);
+  // （盤の上下の駒台では関係ないので制限しない）
+  const lim = x => (b.side === 1 && b.at !== 'topbottom' ? Math.min(x, bx0) : x);
   // クエストは駒の右下に重なる。ウォーズは駒の右横
   const regions = at === 'right'
     ? [[x0 + cw * 0.6, y0, lim(x0 + cw * 1.6), y1 + ch * 0.1]]
@@ -606,8 +626,33 @@ function digitFeature(cr, color = 'red') {
   return { vec: v, ink: mean, red: 1 };
 }
 
+// 手本のない数字のために、ブラウザの字体で 1〜9 を描いて手本を作る（太字・ふつうの2種類）
+let synth = null;
+function synthDigits() {
+  if (synth) return synth;
+  synth = [];
+  try {
+    for (const font of ['bold 64px sans-serif', 'bold 64px serif', '900 64px sans-serif']) {
+      for (let d = 1; d <= 9; d++) {
+        const cv = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(60, 80) : Object.assign(document.createElement('canvas'), { width: 60, height: 80 });
+        const x = cv.getContext('2d');
+        x.fillStyle = '#fff'; x.fillRect(0, 0, 60, 80);
+        x.fillStyle = '#e0281c'; x.font = font; x.textAlign = 'center'; x.textBaseline = 'middle';
+        x.fillText(String(d), 30, 42);
+        const im = x.getImageData(0, 0, 60, 80);
+        const f = digitFeature({ w: 60, h: 80, d: im.data }, 'red');
+        if (f) synth.push({ kind: 'digit', label: d, vec: f.vec, synth: true });
+      }
+    }
+  } catch (e) { /* 描けない環境では使わない */ }
+  return synth;
+}
+
 function matchDigit(f, tpls) {
   let best = null, bs = -9;
+  // 実物の手本を優先し、手本のない数字だけ描いた手本で補う
+  const have = new Set(tpls.filter(t => t.kind === 'digit').map(t => t.label));
+  tpls = tpls.concat(synthDigits().filter(t => !have.has(t.label)));
   for (const t of tpls) {
     if (t.kind !== 'digit') continue;
     let s = 0;
@@ -957,7 +1002,7 @@ async function readAs(blob, profileId, opts) {
     handsAuto = true;
     const { blobs, cw, ch, bx0 } = handBlobs(img, g, prof);
     for (const b of blobs) {
-      const f = feature(handCell(img, b, cw, ch));
+      const f = feature(handCell(img, b, cw, ch, prof.cleanHand !== false));
       const m = matchCell(f, tpls, prof.inkEmpty);
       if (!m.v) continue;
       const t = base(Math.abs(m.v));
@@ -1068,7 +1113,7 @@ export async function learn(blob, profileId, quad, sfen, opts = {}) {
       if (bs.length !== kinds.length) continue;
       for (let k = 0; k < bs.length; k++) {
         const t = kinds[k], b = bs[k];
-        let f = feature(handCell(img, b, cw, ch));
+        let f = feature(handCell(img, b, cw, ch, prof.cleanHand !== false));
         const want = side === 0 ? t : -t;
         const m = matchCell(f, await templatesFor(profileId, true), prof.inkEmpty);
         if (!(m.v === want && m.score > 0.85)) {
@@ -1095,7 +1140,7 @@ export async function learn(blob, profileId, quad, sfen, opts = {}) {
 //   templates/<profile>/index.json と PNG（画像から特徴を作る）、
 //   または templates/<profile>/vectors.json（特徴そのもの）
 // 追加の手本（別の駒の絵柄など）。extra-<番号>.json を、まだ入れていない端末にだけ足す
-const EXTRA = { quest: 1 };
+const EXTRA = { quest: 2 };
 async function seedExtra(profile) {
   const want = EXTRA[profile] || 0;
   const have = await store.kvGet(`seedExtra:${profile}`, 0);

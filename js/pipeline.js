@@ -11,6 +11,7 @@ import { store, addPosition, updatePosition, newId, emit } from './store.js';
 import { read, learn, seedTemplates } from './recognize/reader.js';
 import { classify, DEFAULTS } from './classify.js';
 import { engine } from './engine.js';
+import { visionCheck, visionAnswer, VISION } from './vision.js';
 import { Position } from './shogi.js';
 
 export const SETTINGS_DEFAULT = {
@@ -37,12 +38,26 @@ export async function init() {
   for (const prof of ['quest', 'wars', 'photo', 'book']) await seedTemplates(prof);
   const s = await getSettings();
   engine.setOptions(s.engine);
+  await migrateVision(s.classify);
   // 前回、途中で閉じたものを戻す
   for (const p of await store.all('positions')) {
     if (p.status === 'reading') await updatePosition(p.id, { status: 'error', error: '読み取りの途中で終了しました。もう一度読み取ってください' });
     if (p.status === 'analyzing') await updatePosition(p.id, { status: 'queued' });
   }
   runQueue();
+}
+
+// すでに「分類なし」になっている局面のうち、保存済みの候補手の評価値からビジョン系に当てはまるものを移す（1回だけ・解析し直しは不要）
+async function migrateVision(cfg) {
+  if (await store.kvGet('visionMigrated', false)) return;
+  for (const p of await store.all('positions')) {
+    if (p.status !== 'ready' || p.category !== '分類なし' || p.manualCategory) continue;
+    const lines = (p.analysis && p.analysis.lines) || [];
+    const vi = visionCheck(lines.map(l => l.score), cfg);
+    if (!vi) continue;
+    await updatePosition(p.id, { category: VISION[vi.kind].category, reason: vi.reason, answer: visionAnswer(vi.kind, lines), analysis: { ...p.analysis, autoCategory: VISION[vi.kind].category } });
+  }
+  await store.kvSet('visionMigrated', true);
 }
 
 // 画像を取り込む

@@ -1,4 +1,4 @@
-// 局面を「詰将棋／必至／逃れ／次の一手／課題局面／分類なし」に分ける。
+// 局面を「詰将棋／必至／逃れ／次の一手／課題局面／勝ちのビジョン／逆転のビジョン／分類なし」に分ける。
 //
 // 判定の順番（上から順に当てはまったものに決める）:
 //   1. 詰将棋   手番側が王手の連続で詰ませられる（tsume.js で変化まで確かめる）
@@ -8,13 +8,15 @@
 //               負けにならない手が最善手ひとつだけ
 //   4. 次の一手 最善手と次善手の評価値の差が nextGap 以上
 //   5. 課題局面 上位3手の評価値の差が closeGap 以内
-//   6. 分類なし
+//   6. 勝ちのビジョン／逆転のビジョン  上位3手の差が visionGap 以内で、手番側が優勢／劣勢（vision.js）
+//   7. 分類なし
 // しきい値は設定画面で変えられる（DEFAULTS が初期値）。
 import { Position } from './shogi.js';
 import { engine, score } from './engine.js';
 import { allChecks } from './tsume.js';
+import { visionCheck, visionAnswer, VISION } from './vision.js';
 
-export const CATEGORIES = ['詰将棋', '必至', '逃れ', '次の一手', '課題局面', '分類なし'];
+export const CATEGORIES = ['詰将棋', '必至', '逃れ', '次の一手', '課題局面', '勝ちのビジョン', '逆転のビジョン', '分類なし'];
 
 export const DEFAULTS = {
   movetimeMs: 3000,      // 1局面あたりの思考時間
@@ -27,6 +29,9 @@ export const DEFAULTS = {
   nextMinEval: -300,     // 次の一手: 最善手の評価値がこれ以上（不利すぎる局面は除く）
   closeGap: 80,          // 課題局面: 1位と3位の差がこれ以内
   closeMaxAbs: 1500,     // 課題局面: 形勢がこれ以上傾いていたら除く
+  visionGap: 200,        // ビジョン: 1位と3位の差がこれ以内
+  visionEdge: 200,       // ビジョン: 最善手の評価値がこれ以上なら勝ち、−これ以下なら逆転
+  visionMaxAbs: 3000,    // ビジョン: 形勢がこれ以上傾いていたら除く
   tsumeMaxPly: 15,       // 詰将棋の探索の最大手数
   tsumeTimeSec: 20,      // 詰将棋の探索の制限時間
 };
@@ -136,6 +141,10 @@ export async function classify(sfen, cfg = {}, onStep = () => {}) {
   if (sc.length >= 3 && sc[0] - sc[2] <= c.closeGap && Math.abs(sc[0]) <= c.closeMaxAbs) {
     return { ...base, category: '課題局面', reason: `上位3手の差が${sc[0] - sc[2]}点以内で拮抗しています`, answer: { type: 'candidates', lines: view } };
   }
+
+  // 6: 勝ちのビジョン／逆転のビジョン
+  const vi = visionCheck(sc, c);
+  if (vi) return { ...base, category: VISION[vi.kind].category, reason: vi.reason, answer: visionAnswer(vi.kind, view) };
 
   return { ...base, category: '分類なし', reason: 'どの条件にも当てはまりませんでした', answer: lineAnswer(pos, [top], top) };
 }

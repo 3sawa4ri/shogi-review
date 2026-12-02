@@ -26,7 +26,8 @@
 | js/ui/board.js | 盤の表示と、タップで指す操作 |
 | js/shogi.js | 将棋のルール（合法手、SFEN、BOD、日本語の棋譜） |
 | js/tsume.js / js/tsume-worker.js | 詰将棋ソルバー（変化つきの手順の木） |
-| js/classify.js | エンジンの解析結果から6種類に分類 |
+| js/classify.js | エンジンの解析結果から8種類に分類 |
+| js/vision.js | 勝ち／逆転のビジョン（分類の条件、つようら王の応手の選び方、正解・不正解の判定） |
 | js/engine.js | エンジン（WASM）との USI のやりとり |
 | js/pipeline.js | 取り込み→読み取り→確認→解析の流れと設定 |
 | js/recognize/reader.js | 画像から盤・駒・持ち駒・手番を読む（種類ごとの設定は PROFILES） |

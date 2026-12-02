@@ -3,7 +3,7 @@
 import fs from 'fs';
 import path from 'path';
 import { execFileSync } from 'child_process';
-import { fileURLToPath } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 let fails = 0;
@@ -60,6 +60,23 @@ for (const m of ['P*5c', '5b5c', 'B*3a']) p = p.play(p.findMove(m));
 const alt = solveDefense(p.toSFEN(), 15, 8);
 ok('別の詰み手順の判定（▲3一角）', alt && !alt.timeout && alt.d.length > 0);
 ok('詰みのない局面', solve(sfens[0], 5, 3) === null);
+
+// 5. 勝ち／逆転のビジョン（分類と、対局中の判定・応手の選び方）
+const { visionCheck, visionAnswer, pickReply, judge } = await import(pathToFileURL(path.join(root, 'js/vision.js')).href);
+const { DEFAULTS } = await import(pathToFileURL(path.join(root, 'js/classify.js')).href);
+ok('ビジョン: 優勢で拮抗 → 勝ち', visionCheck([800, 760, 700], DEFAULTS)?.kind === 'win');
+ok('ビジョン: 劣勢で拮抗 → 逆転', visionCheck([-600, -650, -700], DEFAULTS)?.kind === 'turn');
+ok('ビジョン: 差が大きい／互角／偏りすぎは対象外', !visionCheck([800, 700, 300], DEFAULTS) && !visionCheck([50, 20, 0], DEFAULTS) && !visionCheck([4000, 3990, 3980], DEFAULTS) && !visionCheck([32000, 800, 700], DEFAULTS));
+const va = visionAnswer('win', [{ score: 800 }, { score: 700 }, { score: 650 }]);
+const ln = (cp, mate = null) => ({ cp, mate });
+ok('ビジョン: +300 で正解', judge(va, ln(-1100)).result === 'ok' && judge(va, ln(-1099)).result === null);
+ok('ビジョン(勝ち): −500 で不正解', judge(va, ln(-300)).result === 'ng' && judge(va, ln(-301)).result === null);
+const ta = visionAnswer('turn', [{ score: -600 }, { score: -650 }, { score: -700 }]);
+ok('ビジョン(逆転): 評価が下がっても続行、詰まされたら不正解', judge(ta, ln(2000)).result === null && judge(ta, ln(0, 3)).result === 'ng' && judge(ta, ln(0, -2)).result === 'ok');
+const mk = n => Array.from({ length: n }, (_, i) => ({ move: 'm' + i }));
+const seq = (...v) => { let i = 0; return () => v[i++ % v.length]; };
+ok('応手の選び方（勝ち: 最善か次善）', pickReply(mk(2), 'win', seq(0.1)).move === 'm0' && pickReply(mk(2), 'win', seq(0.9)).move === 'm1');
+ok('応手の選び方（逆転: 半分は最善、残りは2〜5番目）', pickReply(mk(5), 'turn', seq(0.4)).move === 'm0' && pickReply(mk(5), 'turn', seq(0.6, 0)).move === 'm1' && pickReply(mk(5), 'turn', seq(0.6, 0.99)).move === 'm4' && pickReply(mk(7), 'turn', seq(0.6, 0.99)).move === 'm4');
 
 console.log(fails ? `\n不合格: ${fails}項目。直してからもう一度実行してください。` : '\n合格: すべてOKです。');
 process.exit(fails ? 1 : 0);

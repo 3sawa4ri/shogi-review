@@ -1,0 +1,59 @@
+// 「勝ちのビジョン」「逆転のビジョン」の分類と、対局形式の出題で使う判定。
+//
+//   勝ちのビジョン 手番側が優勢で、上位3手の評価値に差がない局面。
+//                 つようら王が最善手か次善手で応じるので、評価値を最初より300点上げれば正解、
+//                 500点下げてしまったら不正解。
+//   逆転のビジョン 手番側が劣勢で、上位3手の評価値に差がない局面。
+//                 つようら王は半分の確率で次善手〜5番目の候補手で応じる。
+//                 評価値を最初より300点上げれば正解、詰まされたら不正解。
+import { score } from './engine.js';
+
+export const VISION = {
+  win: { category: '勝ちのビジョン', multipv: 2 },
+  turn: { category: '逆転のビジョン', multipv: 5 },
+};
+export const VISION_GOAL = 300;   // 最初の評価値からこれだけ上がれば正解
+export const VISION_LOSE = -500;  // 勝ちのビジョン: 最初からこれだけ下がったら不正解
+export const VISION_MAX_MOVES = 20; // 1回の挑戦で指せる手数の上限
+export const VISION_MS = 1000;    // つようら王が応手を読む時間
+
+// 評価値のリスト（高い順）から、ビジョン系かどうかを決める。当てはまらなければ null
+export function visionCheck(sc, c) {
+  if (!sc || sc.length < 3) return null;
+  if (sc[0] - sc[2] > c.visionGap) return null;
+  if (Math.abs(sc[0]) > c.visionMaxAbs) return null;
+  if (sc[0] >= c.visionEdge) return { kind: 'win', reason: `手番側が優勢（${sc[0]}点）で、上位3手の差が${sc[0] - sc[2]}点以内です` };
+  if (sc[0] <= -c.visionEdge) return { kind: 'turn', reason: `手番側が劣勢（${sc[0]}点）で、上位3手の差が${sc[0] - sc[2]}点以内です` };
+  return null;
+}
+
+// 解答データ（answer）を作る。lines は classify の lineView 形式（高い順）
+export function visionAnswer(kind, view) {
+  return { type: 'vision', kind, base: view[0].score, goal: VISION_GOAL, lose: kind === 'win' ? VISION_LOSE : null, lines: view };
+}
+
+// つようら王の応手を選ぶ。lines は応手側から見て評価値の高い順
+//   勝ち: 最善手か次善手（半々）／逆転: 半分は最善手、残りは次善手〜5番目から1つ
+export function pickReply(lines, kind, rnd = Math.random) {
+  if (lines.length < 2) return lines[0];
+  if (kind === 'win') return rnd() < 0.5 ? lines[0] : lines[1];
+  if (rnd() < 0.5) return lines[0];
+  const rest = lines.slice(1, 5);
+  return rest[Math.floor(rnd() * rest.length)];
+}
+
+// 応手のあとの形勢を判定する。reply は選ばれた応手の読み（応手側から見た評価）。
+// 'ok'（正解）／'ng'（不正解）／null（続ける）と、挑戦者から見た評価値を返す
+export function judge(a, reply) {
+  const ev = -score(reply);
+  if (ev >= a.base + a.goal) return { result: 'ok', ev };
+  if (reply.mate != null && reply.mate > 0) return { result: 'ng', ev, mated: true };
+  if (a.lose != null && ev <= a.base + a.lose) return { result: 'ng', ev };
+  return { result: null, ev };
+}
+
+// 評価値の表示用
+export function evText(v) {
+  if (Math.abs(v) >= 30000) return v > 0 ? '勝ち確定' : '詰まされる形';
+  return (v > 0 ? '+' : '') + Math.round(v);
+}

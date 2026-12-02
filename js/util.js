@@ -6,7 +6,7 @@ export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;'
 
 export function catBadge(c) {
   const i = CATEGORIES.indexOf(c);
-  return `<span class="cat${i >= 0 && i < 5 ? ' c' + i : ''}">${esc(c || '未分類')}</span>`;
+  return `<span class="cat${i >= 0 && i < 7 ? ' c' + i : ''}">${esc(c || '未分類')}</span>`;
 }
 
 let toastTimer = null;

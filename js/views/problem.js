@@ -4,6 +4,7 @@ import { Position, toUSI } from '../shogi.js';
 import { BoardView, MoveInput } from '../ui/board.js';
 import { CATEGORIES, evalLabel, solveInWorker } from '../classify.js';
 import { engine } from '../engine.js';
+import { VISION, VISION_MS, VISION_MAX_MOVES, visionAnswer, pickReply, judge, evText } from '../vision.js';
 import { next as srsNext, dueLabel } from '../srs.js';
 import { reanalyze } from '../pipeline.js';
 import { esc, catBadge, toast, copyText, imageURL, allTags, goto, ls } from '../util.js';
@@ -29,7 +30,7 @@ export async function renderProblem(root, id, { review = null } = {}) {
     </div></div>`;
   const $ = s => root.querySelector(s);
   const view = new BoardView($('#stage'));
-  let pos, node, practice = false, recorded = false, done = false, busy = false, timer = null;
+  let pos, node, practice = false, recorded = false, done = false, busy = false, timer = null, vis = null;
   let mode = ls.get('tq-mode', 'main');
   const input = new MoveInput(view, m => submit(m));
 
@@ -41,7 +42,7 @@ export async function renderProblem(root, id, { review = null } = {}) {
     view.last = -1; view.sel = null;
     view.set(pos);
     node = p.answer && p.answer.type === 'tree' ? p.answer.tree : null;
-    practice = false; done = false; busy = false;
+    practice = false; done = false; busy = false; vis = null;
     $('#ans').classList.add('hidden');
     $('#modeBox').classList.toggle('hidden', !node);
     renderMode();
@@ -53,7 +54,24 @@ export async function renderProblem(root, id, { review = null } = {}) {
     input.enabled = true;
     const who = pos.turn === 0 ? '☗先手' : '☖後手';
     const hint = { '詰将棋': '詰ませてください', '必至': '必至をかけてください', '逃れ': '詰みを逃れる手を指してください', '次の一手': '次の一手を指してください', '課題局面': '最善と思う手を指してください' }[p.category] || '最善手を指してください';
+    const a = answerOf();
+    if (a.type === 'vision') {
+      const goal = `評価値を${evText(a.goal)}点上げてください`;
+      say(a.kind === 'win'
+        ? `${who}番です。優勢です。つようら王と交互に指して、${goal}。最初の手は上位3手から。${evText(a.lose)}点まで下がると不正解`
+        : `${who}番です。劣勢です。つようら王と交互に指して、${goal}。最初の手は上位3手から。詰まされると不正解`);
+      return;
+    }
     say(`${who}番です。${hint}`);
+  }
+
+  // 解答のデータ。分類を手で変えたときも、ビジョン系なら保存済みの候補手から対局形式にする
+  function answerOf() {
+    const lines = (p.analysis && p.analysis.lines) || [];
+    const k = Object.keys(VISION).find(x => VISION[x].category === p.category);
+    if (k && lines.length >= 3) return p.answer && p.answer.type === 'vision' && p.answer.kind === k ? p.answer : visionAnswer(k, lines);
+    if (p.answer && p.answer.type === 'vision') return { type: 'candidates', lines: p.answer.lines };
+    return p.answer || {};
   }
 
   function renderMode() {
@@ -69,7 +87,8 @@ export async function renderProblem(root, id, { review = null } = {}) {
   async function submit(m) {
     if (done || busy) return;
     const usi = toUSI(m);
-    const a = p.answer || {};
+    const a = answerOf();
+    if (a.type === 'vision') { await visionMove(m, a); return; }
     if (a.type === 'tree' && node) {
       let hit = node.find(x => x.m === usi), alt = false;
       if (!hit) {
@@ -115,6 +134,40 @@ export async function renderProblem(root, id, { review = null } = {}) {
     if (!acc.includes(usi)) { wrongMove(); return; }
     finish(true);
     if (a.pv && a.pv[0] === usi) playPV(a.pv.slice(1), 1);
+  }
+
+  // 勝ち／逆転のビジョン: 1手指すたびにつようら王が応手を返し、評価値で正解・不正解を決める
+  async function visionMove(m, a) {
+    if (!engine.supported()) { say('この画面ではエンジンを動かせません（ページを再読み込みしてください）', 'bad'); return; }
+    if (!vis) vis = { n: 0 };
+    if (vis.n === 0 && !a.lines.slice(0, 3).some(l => l.move === toUSI(m))) { apply(m); wrongMove('（エンジンの上位3手に入っていません）'); return; }
+    apply(m); vis.n++;
+    const after = pos, ticket = ++replyTicket;
+    if (!after.legalMoves().length) { visionEnd(true, '正解！ 詰ませました'); return; }
+    busy = true; say('つようら王が応手を考えています…');
+    let lines = [];
+    try { lines = await engine.analyze(after.toSFEN(), { multipv: VISION[a.kind].multipv, movetimeMs: VISION_MS }); } catch (e) { lines = []; }
+    if (ticket !== replyTicket || pos !== after) return; // やり直したなど
+    busy = false;
+    const l = lines.length ? pickReply(lines, a.kind) : null;
+    const rm = l && after.findMove(l.move);
+    if (!rm) { done = true; say('つようら王が応手を返せませんでした。「やり直す」で解き直せます', 'bad'); return; }
+    const k = lines.indexOf(l);
+    const note = `つようら王の応手は ${after.moveJa(rm, view.last)}${k > 0 ? `（${k + 1}番目の候補）` : ''}`;
+    apply(rm);
+    const j = judge(a, l);
+    const goal = evText(a.base + a.goal);
+    if (j.result === 'ok') visionEnd(true, `正解！ ${note}。評価値が${evText(j.ev)}になり、目標の${goal}に届きました`);
+    else if (j.result === 'ng') visionEnd(false, j.mated ? `${note}。詰みを逃れられません` : `${note}。評価値が${evText(j.ev)}まで下がりました（最初より${-a.lose}点以上の悪化）`);
+    else if (vis.n >= VISION_MAX_MOVES) visionEnd(false, `${VISION_MAX_MOVES}手指しましたが、評価値が${goal}に届きませんでした`);
+    else say(`${note}。評価値 ${evText(j.ev)}（目標 ${goal}${a.lose != null ? `／${evText(a.base + a.lose)}で不正解` : ''}）。続けてください`);
+  }
+
+  function visionEnd(ok, text) {
+    done = true; busy = false;
+    say(text, ok ? 'good' : 'bad');
+    if (!recorded && !practice) record(ok);
+    showAnswer(false);
   }
 
   function playPV(pv, startAt) {
@@ -169,13 +222,15 @@ export async function renderProblem(root, id, { review = null } = {}) {
   }
 
   function showAnswer(play) {
-    const a = p.answer;
+    const a = answerOf();
     const box = $('#ans');
     box.classList.remove('hidden');
     if (!a) { box.innerHTML = '答えのデータがありません'; return; }
     if (a.type === 'tree') {
       const vs = a.variations || [];
       box.innerHTML = `${esc(a.answerJa)}` + (vs.length ? `<div class="vars"><span>変化</span>${vs.map((v, i) => `<button class="var" data-var="${i}"><em>${esc(v.ply)}手目</em> ${esc(v.line)}<i>${esc(v.len)}手・解く</i></button>`).join('')}</div>` : '');
+    } else if (a.type === 'vision') {
+      box.innerHTML = `最初の評価値は${esc(evText(a.base))}。目標は${esc(evText(a.base + a.goal))}以上です。<small>上位の候補手は右の表のとおりです</small>`;
     } else if (a.type === 'candidates') {
       box.innerHTML = '上位の候補手は右の表のとおりです。<small>評価値が拮抗しているので、手の意味の違いを比べてみてください</small>';
     } else {
@@ -187,7 +242,7 @@ export async function renderProblem(root, id, { review = null } = {}) {
     if (!play) return;
     if (!recorded && !practice) record(false);
     pos = Position.fromSFEN(p.sfen); view.last = -1; view.set(pos); done = true; node = null;
-    const pv = a.type === 'tree' ? a.solution : a.type === 'candidates' ? (a.lines[0] || {}).pv || [] : a.pv || [];
+    const pv = a.type === 'tree' ? a.solution : a.type === 'candidates' || a.type === 'vision' ? (a.lines[0] || {}).pv || [] : a.pv || [];
     say('正解手順を再生しています');
     let k = 0;
     clearInterval(timer);

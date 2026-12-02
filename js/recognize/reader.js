@@ -19,6 +19,7 @@ import { Position, base, promoted, TOTAL, HAND_ORDER, P, K, G } from '../shogi.j
 // align: 文字の位置ずれを吸収する（写真・図面）/ inkRel: 墨とみなす暗さ（マスの明るさの中央値に対する割合。薄い印刷の図面用に大きめ）/ occupy: 盤の色と違う画素がこの割合以上なら駒がある（写真）
 //   turn = bottom（下側＝先手の手番）、lastmove（最後に動いた駒の光るマスから判定）、ask（人に選んでもらう）
 export const PROFILES = {
+  auto: { name: '自動で判別', auto: true },
   quest: { name: '将棋クエスト', method: 'wood', hands: 'auto', digit: 'red', turn: 'bottom', inkEmpty: 0.035, inset: 0.06, frame: 0.05 },
   wars: { name: '将棋ウォーズ', method: 'wood', hands: 'auto', digit: 'yellow', digitAt: 'right', turn: 'lastmove', inkEmpty: 0.035, inset: 0.06, frame: 0.4 },
   kiou: { name: '棋桜', method: 'wood', hands: 'auto', digit: 'red', turn: 'ask', inkEmpty: 0.035, inset: 0.06 },
@@ -645,7 +646,23 @@ export function lastMoveSquare(rb) {
 // ------------------------------------------------------------------ 本体
 
 // 返り値: {quad, found, board: Int8Array(81), hands: [[...9],[...9]], sure: bool[81], unsure: [文字列], problems: [文字列], sfen, handsAuto}
+// 画像の種類を自動で判別する: いくつかの種類で読んでみて、自信のないマスと駒数の矛盾が最も少ないものを選ぶ
+const AUTO_CANDIDATES = ['quest', 'wars', 'book', 'photo'];
 export async function read(blob, profileId = 'quest', opts = {}) {
+  if (profileId === 'auto' || !PROFILES[profileId] || PROFILES[profileId].auto) {
+    const img = opts.img || await I.loadImage(blob);
+    let best = null;
+    for (const id of AUTO_CANDIDATES) {
+      const r = await readAs(blob, id, { ...opts, img });
+      const score = r.unsure.length + 3 * r.problems.length + (r.found ? 0 : 60);
+      if (!best || score < best.score) best = { r, score };
+    }
+    return best.r;
+  }
+  return readAs(blob, profileId, opts);
+}
+
+async function readAs(blob, profileId, opts) {
   const prof = PROFILES[profileId] || PROFILES.other;
   const img = opts.img || await I.loadImage(blob);
   let g = opts.quad ? { quad: opts.quad, found: true } : findBoard(img, prof.method);
@@ -703,7 +720,7 @@ export async function read(blob, profileId = 'quest', opts = {}) {
   pos.turn = turn;
   return {
     quad: g.quad, found: g.found, img, board: Array.from(pos.board), hands: [Array.from(pos.hands[0]), Array.from(pos.hands[1])],
-    sure, unsure: [...new Set(unsure)], problems, sfen: pos.toSFEN(), handsAuto, handBoxes, turnKnown, turnHow, lastSq, lastInfo: lastMoveSquare.info,
+    sure, unsure: [...new Set(unsure)], problems, sfen: pos.toSFEN(), handsAuto, handBoxes, turnKnown, turnHow, lastSq, lastInfo: lastMoveSquare.info, profile: profileId,
   };
 }
 

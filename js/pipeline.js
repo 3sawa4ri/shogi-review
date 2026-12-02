@@ -14,7 +14,7 @@ import { engine } from './engine.js';
 import { Position } from './shogi.js';
 
 export const SETTINGS_DEFAULT = {
-  defaultProfile: 'quest',
+  defaultProfile: 'auto',
   autoConfirm: true,       // 読み取りに問題がなければ確認なしで解析へ
   engine: { Threads: 1, USI_Hash: 64 },
   classify: { ...DEFAULTS },
@@ -22,6 +22,8 @@ export const SETTINGS_DEFAULT = {
 
 export async function getSettings() {
   const s = await store.kvGet('settings', {});
+  // 以前の既定（将棋クエスト）のままなら、自動判別に切り替える（1回だけ）
+  if (!s.profileMigrated) { if (!s.defaultProfile || s.defaultProfile === 'quest') s.defaultProfile = 'auto'; s.profileMigrated = true; await store.kvSet('settings', s); }
   return {
     ...SETTINGS_DEFAULT, ...s,
     engine: { ...SETTINGS_DEFAULT.engine, ...(s.engine || {}) },
@@ -77,7 +79,7 @@ export async function readOne(id, opts = {}) {
     // 手番が分からないとき（写真・図面など）は、人が選ぶまで確定しない
     const ok = r.found && r.turnKnown && !r.unsure.length && !r.problems.length && !Position.fromSFEN(r.sfen).validate().length;
     const fields = {
-      sfen: r.sfen, quad: r.quad, profile: opts.profile || p.profile,
+      sfen: r.sfen, quad: r.quad, profile: r.profile || opts.profile || p.profile, // 自動判別のときは判別した種類を残す
       readInfo: { unsure: r.unsure, problems: r.problems, found: r.found, handsAuto: r.handsAuto, turnKnown: r.turnKnown, turnHow: r.turnHow },
       status: ok && s.autoConfirm && !opts.keepReview ? 'queued' : 'review', error: '',
     };

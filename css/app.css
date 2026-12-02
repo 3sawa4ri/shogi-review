@@ -59,6 +59,7 @@ textarea{width:100%;min-height:90px;font:14px/1.5 ui-monospace,monospace}
 .palette{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px}
 .palette button{aspect-ratio:1/1.1;border:1px solid var(--line);border-radius:6px;background:linear-gradient(160deg,var(--wood),var(--wood2));display:grid;place-items:center;padding:0;cursor:pointer}
 .palette button.empty{background:var(--soft);font-size:11px;color:var(--sub);line-height:1.1}
+.palette.tools button.on{outline:3px solid var(--shu);outline-offset:-3px}
 .palette .row-label{grid-column:1/-1;font-size:12px;color:var(--sub);margin-top:4px}
 
 /* メッセージ */

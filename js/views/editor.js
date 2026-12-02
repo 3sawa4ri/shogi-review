@@ -1,7 +1,7 @@
 // 読み取り結果の確認・修正画面（画像なしで局面を手入力するときも使う）
 import { store } from '../store.js';
-import { Position, HAND_ORDER, KANJI, TOTAL, base } from '../shogi.js';
-import { BoardView, paletteHTML } from '../ui/board.js';
+import { Position, HAND_ORDER, KANJI, TOTAL, base, promoted } from '../shogi.js';
+import { BoardView, pieceHTML } from '../ui/board.js';
 import { PROFILES } from '../recognize/reader.js';
 import { readOne, confirm, addManual } from '../pipeline.js';
 import { esc, toast, goto, imageURL } from '../util.js';
@@ -32,7 +32,9 @@ export async function renderEditor(root, id) {
       </section>
       <section>
         <div id="stage"></div>
-        <p class="note">マスを押すと駒を選べます。点線のマスは読み取りに自信がないところです。</p>
+        <p class="note">点線のマスは読み取りに自信がないところです。下で置く駒を選び、マスを押して置いていきます（同じ駒をもう一度押すと消えます）。</p>
+        <h3>置く駒</h3>
+        <div id="tools"></div>
         <h3>持ち駒</h3>
         <div id="hands"></div>
         <h3>手番</h3>
@@ -45,8 +47,9 @@ export async function renderEditor(root, id) {
           <button class="b small" id="rot">盤を180度回す</button>
           <button class="b small" id="tsume">詰将棋の形に補う</button>
           <button class="b small" id="clear">盤を空にする</button>
+          <button class="b small" id="hirate">平手の初期配置</button>
         </div>
-        <div class="field"><label for="sfen">SFEN（貼り付けて「反映」）</label><textarea id="sfen" rows="2"></textarea>
+        <div class="field"><label for="sfen">SFEN または BOD（局面図のテキスト）を貼り付けて「反映」</label><textarea id="sfen" rows="3"></textarea>
           <div class="btns"><button class="b small" id="applySfen">反映</button></div></div>
         <div class="btns" style="margin-top:14px">
           <button class="b pri" id="ok">確定して分類する</button>
@@ -59,15 +62,41 @@ export async function renderEditor(root, id) {
   // ---- 盤の編集
   const view = new BoardView($('#stage'));
   view.unsure = unsureSq;
+  // 置く駒を選んでから、マスを続けて押して置いていく（同じ駒のマスをもう一度押すと消える）
+  let tool = null, toolSide = 0, toolPro = false;
   view.onSquare = i => {
-    view.sel = { sq: i }; view.render();
-    view.showOverlay(paletteHTML(), el => el.addEventListener('click', e => {
-      const b = e.target.closest('[data-v]'); if (!b) return;
-      view.hideOverlay(); view.sel = null;
-      if (b.dataset.v !== 'x') { pos.board[i] = +b.dataset.v; view.unsure.delete(i); }
-      refresh();
-    }));
+    if (tool == null) { toast('下の「置く駒」から駒を選んでください'); return; }
+    let v = 0;
+    if (tool !== 0) {
+      const t = toolPro && promoted(tool) ? promoted(tool) : tool;
+      v = toolSide === 0 ? t : -t;
+    }
+    pos.board[i] = pos.board[i] === v ? 0 : v;
+    view.unsure.delete(i);
+    refresh();
   };
+  function toolsHTML() {
+    const pcs = [1, 2, 3, 4, 5, 6, 7, 8];
+    const face = t => {
+      const tt = toolPro && promoted(t) ? promoted(t) : t;
+      return pieceHTML(toolSide === 0 ? tt : -tt);
+    };
+    return `<div class="btns" style="margin-bottom:6px">
+        <button class="b small${toolSide === 0 ? ' pri' : ''}" data-side="0">☗ 先手</button>
+        <button class="b small${toolSide === 1 ? ' pri' : ''}" data-side="1">☖ 後手</button>
+        <button class="b small${toolPro ? ' pri' : ''}" data-pro="1">成駒</button>
+        <button class="b small${tool === 0 ? ' pri' : ''}" data-tool="0">消す</button>
+      </div>
+      <div class="palette tools">${pcs.map(t => `<button data-tool="${t}" class="${tool === t ? 'on' : ''}" aria-label="${KANJI[t]}">${face(t)}</button>`).join('')}</div>`;
+  }
+  function renderTools() { $('#tools').innerHTML = toolsHTML(); }
+  $('#tools').addEventListener('click', ev => {
+    const b = ev.target.closest('button'); if (!b) return;
+    if (b.dataset.side != null) toolSide = +b.dataset.side;
+    else if (b.dataset.pro) toolPro = !toolPro;
+    else if (b.dataset.tool != null) tool = +b.dataset.tool;
+    renderTools();
+  });
   view.onHand = () => {};
 
   function handsHTML() {
@@ -97,7 +126,8 @@ export async function renderEditor(root, id) {
     const notes = [];
     if (p && p.readInfo && !p.readInfo.found) notes.push('<div class="alert">盤を自動で見つけられませんでした。四隅を合わせて読み直してください。</div>');
     if (p && p.status === 'error' && p.error) notes.push(`<div class="alert err">${esc(p.error)}</div>`);
-    if (unsureSq.size || unsureHand.length) notes.push(`<div class="alert">自信のないところが${unsureSq.size + unsureHand.length}か所あります（点線・要確認）。確かめてから確定してください。</div>`);
+    if (view.unsure.size > 30) notes.push(`<div class="alert err">読み違いがとても多いようです。上の「画像の種類」が合っているか確かめて、違っていれば選び直してください（選ぶと読み直します）。今の種類: ${esc((PROFILES[p && p.profile] || {}).name || '')}</div>`);
+    if (view.unsure.size || unsureHand.length) notes.push(`<div class="alert">自信のないところが${view.unsure.size + unsureHand.length}か所あります（点線・要確認）。確かめてから確定してください。</div>`);
     for (const e of errs) notes.push(`<div class="alert err">${esc(e)}</div>`);
     if (!errs.length) for (const e of probs) notes.push(`<div class="alert">${esc(e)}（読み取り時）</div>`);
     if (p && p.readInfo && !p.readInfo.handsAuto && !manual) notes.push('<div class="alert">この種類の画像では持ち駒を自動で読めません。持ち駒を入力してください。</div>');
@@ -141,9 +171,15 @@ export async function renderEditor(root, id) {
   });
   $('#clear').addEventListener('click', () => { pos = Position.fromSFEN('4k4/9/9/9/9/9/9/9/4K4 b - 1'); view.unsure.clear(); refresh(); });
   $('#applySfen').addEventListener('click', () => {
-    try { pos = Position.fromSFEN($('#sfen').value); view.unsure.clear(); refresh(); toast('反映しました'); }
-    catch (e) { toast(e.message); }
+    const txt = $('#sfen').value;
+    try {
+      const isBOD = /[|｜]/.test(txt) && /[一二三四五六七八九]/.test(txt);
+      pos = isBOD ? Position.fromBOD(txt) : Position.fromSFEN(txt);
+      if (isBOD) turnChosen = true;
+      view.unsure.clear(); unsureHand.length = 0; refresh(); toast('反映しました');
+    } catch (e) { toast(e.message); }
   });
+  $('#hirate').addEventListener('click', () => { pos = Position.fromSFEN('startpos'); view.unsure.clear(); unsureHand.length = 0; refresh(); });
   $('#ok').addEventListener('click', async () => {
     $('#ok').disabled = true;
     if (!p) { const np = await addManual(pos.toSFEN()); toast('解析を始めました'); goto(`#p/${np.id}`); return; }
@@ -219,6 +255,7 @@ export async function renderEditor(root, id) {
     $('#reread').addEventListener('click', () => reread({ quad: quad.map(q => [...q]) }));
     $('#prof').addEventListener('change', e => reread({ profile: e.target.value }));
   }
+  renderTools();
   refresh();
 }
 

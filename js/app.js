@@ -209,8 +209,8 @@ async function renderSettings() {
     <div class="btns"><button class="b small" id="resetCls">初期値に戻す</button><button class="b small" id="reAll">すべて解析し直す</button></div>
     <h2>読み取り</h2>
     <label class="btns" style="min-height:44px"><input type="checkbox" id="auto"${s.autoConfirm ? ' checked' : ''} style="width:22px;height:22px"> 問題がなければ確認なしで解析へ進む</label>
-    <p class="sub">覚えた駒の手本: ${Object.entries(PROFILES).map(([k, v]) => `${esc(v.name)} ${byProf[k] || 0}`).join('・')}</p>
-    <div class="btns"><select id="resetProf">${Object.entries(PROFILES).map(([k, v]) => `<option value="${k}">${esc(v.name)}</option>`).join('')}</select><button class="b small danger" id="resetTpl">この種類の手本を消す</button></div>
+    <p class="sub">覚えた駒の手本: ${Object.entries(PROFILES).filter(([k]) => k !== 'auto').map(([k, v]) => `${esc(v.name)} ${byProf[k] || 0}`).join('・')}</p>
+    <div class="btns"><select id="resetProf">${Object.entries(PROFILES).filter(([k]) => k !== 'auto').map(([k, v]) => `<option value="${k}">${esc(v.name)}</option>`).join('')}</select><button class="b small danger" id="resetTpl">この種類の手本を消す</button></div>
     <h2>バックアップ</h2>
     <p class="sub">データはこの端末の中だけにあります。機種変更の前などに書き出してください。</p>
     <div class="btns">

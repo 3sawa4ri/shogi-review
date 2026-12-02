@@ -81,6 +81,48 @@ export class Position {
     return p;
   }
 
+  // BOD（柿木形式の局面図）を読む。盤の行（| で囲まれた9マス）と「先手の持駒」「後手の持駒」「後手番」を使う
+  static fromBOD(text) {
+    const p = new Position();
+    const NAMES = { '歩': 1, '香': 2, '桂': 3, '銀': 4, '金': 5, '角': 6, '飛': 7, '玉': 8, '王': 8, 'と': 9, '杏': 10, '圭': 11, '全': 12, '馬': 13, '龍': 14, '竜': 14 };
+    const KN = '〇一二三四五六七八九十';
+    const lines = String(text).replace(/｜/g, '|').split(/\r?\n/);
+    const rows = lines.filter(l => /^\|.*\|/.test(l.trim()) && !/^\|?[-+]+\|?$/.test(l.trim()));
+    if (rows.length !== 9) throw new Error('BOD の盤の行が9行ではありません');
+    rows.forEach((l, r) => {
+      const body = l.trim().slice(1, l.trim().lastIndexOf('|'));
+      // 1マスは2文字（先頭が v なら後手、空白なら先手、「・」は空き）
+      const cells = [];
+      for (let i = 0; i + 1 < body.length + 1 && cells.length < 9; i += 2) cells.push(body.slice(i, i + 2));
+      if (cells.length !== 9) throw new Error(`BOD の${r + 1}段目が読めません`);
+      cells.forEach((cell, c) => {
+        const ch = cell[1], gote = cell[0] === 'v' || cell[0] === 'V';
+        if (ch === '・' || ch === ' ' || ch === undefined) return;
+        const t = NAMES[ch];
+        if (!t) throw new Error(`BOD に読めない駒があります（${ch}）`);
+        p.board[r * 9 + c] = gote ? -t : t;
+      });
+    });
+    const hand = (label, side) => {
+      const l = lines.find(x => x.startsWith(label));
+      if (!l) return;
+      const body = l.slice(l.indexOf('：') + 1).trim();
+      if (!body || body === 'なし') return;
+      for (const tok of body.split(/[\s　]+/).filter(Boolean)) {
+        const t = NAMES[tok[0]];
+        if (!t || t > 7) continue;
+        let n = 1;
+        const rest = tok.slice(1);
+        if (rest) n = rest === '十' ? 10 : rest.startsWith('十') ? 10 + KN.indexOf(rest[1]) : KN.indexOf(rest[0]);
+        p.hands[side][t] += n > 0 ? n : 1;
+      }
+    };
+    hand('先手の持駒', 0); hand('下手の持駒', 0);
+    hand('後手の持駒', 1); hand('上手の持駒', 1);
+    p.turn = lines.some(l => /^後手番|^上手番/.test(l.trim())) ? 1 : 0;
+    return p;
+  }
+
   clone() {
     const p = new Position();
     p.board.set(this.board); p.hands[0].set(this.hands[0]); p.hands[1].set(this.hands[1]); p.turn = this.turn;

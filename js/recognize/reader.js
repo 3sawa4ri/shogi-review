@@ -548,12 +548,13 @@ function handBlobs(img, g, prof) {
   for (const c of comps) {
     const w = c.x1 - c.x0, h = c.y1 - c.y0;
     if (!(w > 0.45 * cw && w < 1.3 * cw && h > 0.55 * ch && h < 1.3 * ch)) continue;
-    // 駒台は盤の左右（盤の高さの範囲）にある前提
+    // 駒台は盤の左右（盤の高さの範囲）か、上下（盤の幅の範囲）にある。左・上が後手、右・下が先手
     if (c.x1 - c.x0 > 0.95 * cw) c.x1 = c.x0 + 0.85 * cw; // 右横の数字の縁がくっついた分を除く
     const cx = (c.x0 + c.x1) / 2, cy = (c.y0 + c.y1) / 2;
     const nearX = (c.x1 <= bx0 + 2 && c.x1 > bx0 - 2.2 * cw) || (c.x0 >= bx1 - 2 && c.x0 < bx1 + 2.2 * cw);
-    if (!nearX || cy < gy0 || cy > gy1) continue;
-    out.push({ box: [c.x0, c.y0, c.x1, c.y1], side: cx < bx0 ? 1 : 0, cx, cy });
+    const nearY = (c.y1 <= by0 + 2 && c.y1 > by0 - 2.2 * ch) || (c.y0 >= by1 - 2 && c.y0 < by1 + 2.2 * ch);
+    if (nearX && cy >= gy0 && cy <= gy1) out.push({ box: [c.x0, c.y0, c.x1, c.y1], side: cx < bx0 ? 1 : 0, cx, cy, at: 'side' });
+    else if (nearY && cx >= gx0 - 0.5 * cw && cx <= gx1 + 0.5 * cw) out.push({ box: [c.x0, c.y0, c.x1, c.y1], side: cy < by0 ? 1 : 0, cx, cy, at: 'topbottom' });
   }
   return { blobs: out, cw, ch, bx0: gx0, bx1: gx1 }; // 数字は盤の縁にかかってもよいので、罫線の位置を返す
 }
@@ -1061,7 +1062,8 @@ export async function learn(blob, profileId, quad, sfen, opts = {}) {
     const g = { quad, found: true };
     const { blobs, cw, ch, bx0 } = handBlobs(img, g, prof);
     for (const side of [0, 1]) {
-      const bs = blobs.filter(b => b.side === side).sort((a, b) => side === 1 ? a.cy - b.cy : b.cy - a.cy);
+      // 左右の駒台は外側の端から、上下の駒台は左から 歩→香→桂… の順に並ぶ
+      const bs = blobs.filter(b => b.side === side).sort((a, b) => a.at === 'topbottom' ? a.cx - b.cx : side === 1 ? a.cy - b.cy : b.cy - a.cy);
       const kinds = [1, 2, 3, 4, 5, 6, 7].filter(t => truth.hands[side][t] > 0);
       if (bs.length !== kinds.length) continue;
       for (let k = 0; k < bs.length; k++) {
@@ -1092,9 +1094,30 @@ export async function learn(blob, profileId, quad, sfen, opts = {}) {
 // 手本の初期データを読み込む。
 //   templates/<profile>/index.json と PNG（画像から特徴を作る）、
 //   または templates/<profile>/vectors.json（特徴そのもの）
+// 追加の手本（別の駒の絵柄など）。extra-<番号>.json を、まだ入れていない端末にだけ足す
+const EXTRA = { quest: 1 };
+async function seedExtra(profile) {
+  const want = EXTRA[profile] || 0;
+  const have = await store.kvGet(`seedExtra:${profile}`, 0);
+  let n = 0;
+  for (let k = have + 1; k <= want; k++) {
+    try {
+      const res = await fetch(new URL(`../../templates/${profile}/extra-${k}.json`, import.meta.url));
+      if (!res.ok) break;
+      for (const t of await res.json()) {
+        await store.put('templates', { ...t, id: `${profile}:extra${k}:${n}`, profile, addedAt: 1, tag: `extra${k}` });
+        n++;
+      }
+      await store.kvSet(`seedExtra:${profile}`, k);
+    } catch (e) { break; }
+  }
+  if (n) { cache.delete(profile); cache.delete(profile + ':own'); }
+  return n;
+}
+
 export async function seedTemplates(profile = 'quest') {
   const existing = await store.byIndex('templates', 'profile', profile);
-  if (existing.length) return 0;
+  if (existing.length) return seedExtra(profile);
   const baseUrl = new URL(`../../templates/${profile}/`, import.meta.url);
   let n = 0;
   try {
@@ -1119,7 +1142,7 @@ export async function seedTemplates(profile = 'quest') {
     n++;
   }
   cache.delete(profile); cache.delete(profile + ':own');
-  return n;
+  return n + await seedExtra(profile);
 }
 
 export { HAND_ORDER, P, G, promoted };

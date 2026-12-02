@@ -5,7 +5,7 @@
 // 3. Android の「共有」から送られた画像を受け取る（manifest の share_target）
 //
 // ファイルを変更したら VER を1つ上げること。
-const VER = 'v10';
+const VER = 'v11';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/store.js', 'js/shogi.js', 'js/tsume.js', 'js/tsume-worker.js', 'js/engine.js', 'js/classify.js',
@@ -13,7 +13,7 @@ const SHELL = [
   'js/recognize/img.js', 'js/recognize/reader.js',
   'engine/yaneuraou.tsuyou.js', 'engine/yaneuraou.tsuyou.wasm', 'engine/yaneuraou.tsuyou.worker.js',
   'engine/eval/nn.bin', 'engine/eval/progress.bin',
-  'templates/quest/index.json', 'templates/wars/vectors.json', 'templates/photo/vectors.json', 'templates/book/vectors.json', 'data/legacy.json',
+  'templates/quest/index.json', 'templates/quest/extra-1.json', 'templates/wars/vectors.json', 'templates/photo/vectors.json', 'templates/book/vectors.json', 'data/legacy.json',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable.png', 'LICENSES.md',
 ];
 

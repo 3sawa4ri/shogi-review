@@ -206,3 +206,6 @@ IndexedDB の templates を種類ごとに `templates/<種類>/vectors.json`（`
   その画像の盤上の駒を手本にして照合（localTemplates）、漢数字は横画の数で読む（numeralOf、四以上は残りの枚数）。写真は盤の外の白っぽい駒を探し、向きで先後を決める。
   図面で片方の持ち駒しか見つからず残りが3枚以下なら、残りをもう片方の持ち駒にする。labtest の book2・book3・diag1・photo1 で一致、book1 は後手の歩が1枚少ない。
 - 編集画面の駒数の確認は、読み取り時の結果ではなく今の盤面で毎回計算する。持ち駒の±を押した駒は「要確認」から外す。
+- 将棋クエストの駒台が盤の上下にある画面（詰めチャレの出題画面など）に対応。handBlobs は盤の左右に加えて上下も探し、上が後手・下が先手。学習時の並びは左から 歩→香→桂…。
+- 手本の追加配布: templates/<profile>/extra-<番号>.json を、端末ごとに kv の seedExtra:<profile> で一度だけ足す（EXTRA の番号を上げると配布）。
+  quest の extra-1 は駒の絵柄が違う画面（labtest の quest2）から作った。作り方は labtest/export_quest_extra.py。

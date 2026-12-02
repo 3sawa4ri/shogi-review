@@ -1,0 +1,89 @@
+// 局面復習帳 Service Worker
+// 1. オフラインで使えるようにアプリ一式をキャッシュする
+// 2. エンジンのスレッド（SharedArrayBuffer）に必要な「クロスオリジン分離」のヘッダーを付ける
+//    （GitHub Pages ではヘッダーを設定できないため、ここで付け足す）
+// 3. Android の「共有」から送られた画像を受け取る（manifest の share_target）
+//
+// ファイルを変更したら VER を1つ上げること。
+const VER = 'v6';
+const SHELL = [
+  './', 'index.html', 'manifest.webmanifest', 'css/app.css',
+  'js/app.js', 'js/store.js', 'js/shogi.js', 'js/tsume.js', 'js/tsume-worker.js', 'js/engine.js', 'js/classify.js',
+  'js/pipeline.js', 'js/srs.js', 'js/util.js', 'js/ui/board.js', 'js/views/problem.js', 'js/views/editor.js',
+  'js/recognize/img.js', 'js/recognize/reader.js',
+  'engine/yaneuraou.tsuyou.js', 'engine/yaneuraou.tsuyou.wasm', 'engine/yaneuraou.tsuyou.worker.js',
+  'engine/eval/nn.bin', 'engine/eval/progress.bin',
+  'templates/quest/index.json', 'templates/wars/vectors.json', 'templates/photo/vectors.json', 'templates/book/vectors.json', 'data/legacy.json',
+  'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable.png', 'LICENSES.md',
+];
+
+self.addEventListener('install', e => {
+  e.waitUntil((async () => {
+    const c = await caches.open('shell-' + VER);
+    await c.addAll(SHELL);
+    // 手本の画像（index.json に載っているもの）
+    try {
+      const list = await (await fetch('templates/quest/index.json')).json();
+      await c.addAll(list.map(t => 'templates/quest/' + t.file));
+    } catch (err) { /* なくても動く */ }
+    await self.skipWaiting();
+  })());
+});
+
+self.addEventListener('activate', e => {
+  e.waitUntil((async () => {
+    for (const k of await caches.keys()) if (k.startsWith('shell-') && k !== 'shell-' + VER) await caches.delete(k);
+    await self.clients.claim();
+  })());
+});
+
+function isolate(res) {
+  if (!res || res.status === 0 || res.type === 'opaque' || res.type === 'opaqueredirect') return res;
+  const h = new Headers(res.headers);
+  h.set('Cross-Origin-Embedder-Policy', 'credentialless');
+  h.set('Cross-Origin-Opener-Policy', 'same-origin');
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
+}
+
+self.addEventListener('fetch', e => {
+  const req = e.request;
+  const url = new URL(req.url);
+
+  if (req.method === 'POST' && url.pathname.endsWith('/share-target')) {
+    e.respondWith((async () => {
+      try {
+        const fd = await req.formData();
+        const c = await caches.open('share-inbox');
+        let i = 0;
+        for (const f of fd.getAll('images')) {
+          if (!(f instanceof File)) continue;
+          const key = new URL(`shared/${Date.now()}-${i++}?name=${encodeURIComponent(f.name || 'shared.png')}`, self.registration.scope);
+          await c.put(new Request(key), new Response(f, { headers: { 'Content-Type': f.type || 'image/png' } }));
+        }
+      } catch (err) { /* 受け取れなかったときもアプリは開く */ }
+      return Response.redirect(new URL('./#inbox', self.registration.scope).href, 303);
+    })());
+    return;
+  }
+  if (req.method !== 'GET') return;
+
+  if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') {
+    e.respondWith(caches.open('fonts').then(c => c.match(req).then(hit => hit || fetch(req).then(res => { c.put(req, res.clone()); return res; }))));
+    return;
+  }
+
+  if (url.origin !== location.origin) return;
+
+  e.respondWith((async () => {
+    const cache = await caches.open('shell-' + VER);
+    const hit = await cache.match(req, { ignoreSearch: true });
+    const net = fetch(req).then(res => {
+      if (res.ok && req.url.indexOf('/shared/') < 0) cache.put(req, res.clone());
+      return res;
+    }).catch(() => null);
+    // 画面（HTML）は新しいものを優先、ほかはキャッシュを優先
+    const res = req.mode === 'navigate' ? ((await net) || hit) : (hit || (await net));
+    if (!res) return new Response('オフラインです', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+    return isolate(res);
+  })());
+});

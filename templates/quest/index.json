@@ -1,0 +1,97 @@
+[
+{
+"file": "B__seed1_hbB.png",
+"kind": "piece",
+"label": 6
+},
+{
+"file": "B__seed1_hwB.png",
+"kind": "piece",
+"label": 6
+},
+{
+"file": "G__seed1_62.png",
+"kind": "piece",
+"label": 5
+},
+{
+"file": "G__seed1_78.png",
+"kind": "piece",
+"label": 5
+},
+{
+"file": "K__seed1_52.png",
+"kind": "piece",
+"label": 8
+},
+{
+"file": "K__seed1_97.png",
+"kind": "piece",
+"label": 8
+},
+{
+"file": "L__seed1_11.png",
+"kind": "piece",
+"label": 2
+},
+{
+"file": "L__seed1_98.png",
+"kind": "piece",
+"label": 2
+},
+{
+"file": "N__seed1_21.png",
+"kind": "piece",
+"label": 3
+},
+{
+"file": "N__seed1_54.png",
+"kind": "piece",
+"label": 3
+},
+{
+"file": "P__seed1_83.png",
+"kind": "piece",
+"label": 1
+},
+{
+"file": "P__seed1_96.png",
+"kind": "piece",
+"label": 1
+},
+{
+"file": "P__seed1_hbP.png",
+"kind": "piece",
+"label": 1
+},
+{
+"file": "P__seed1_hwP.png",
+"kind": "piece",
+"label": 1
+},
+{
+"file": "S__seed1_61.png",
+"kind": "piece",
+"label": 4
+},
+{
+"file": "S__seed1_65.png",
+"kind": "piece",
+"label": 4
+},
+{
+"file": "digit_3_seed1_bP.png",
+"kind": "digit",
+"label": 3
+},
+{
+"file": "p_R__seed1_28.png",
+"kind": "piece",
+"label": 14
+},
+{
+"file": "p_R__seed1_91.png",
+"kind": "piece",
+"label": 14
+}
+]

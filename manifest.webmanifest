@@ -1,0 +1,26 @@
+{
+  "name": "局面復習帳",
+  "short_name": "局面復習帳",
+  "description": "将棋の画面・図面・写真から局面を読み取り、詰将棋・必至・逃れ・次の一手・課題局面に分けて復習する",
+  "lang": "ja",
+  "id": "./",
+  "start_url": "./#home",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#fbfaf7",
+  "theme_color": "#c8281a",
+  "icons": [
+    {"src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "icons/icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ],
+  "share_target": {
+    "action": "./share-target",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "files": [{"name": "images", "accept": ["image/*"]}]
+    }
+  }
+}

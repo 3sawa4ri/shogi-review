@@ -1,0 +1,266 @@
+// 局面を解く画面（一覧から開いたとき・復習のとき共通）
+import { store, updatePosition } from '../store.js';
+import { Position, toUSI } from '../shogi.js';
+import { BoardView, MoveInput } from '../ui/board.js';
+import { CATEGORIES, evalLabel } from '../classify.js';
+import { next as srsNext, dueLabel } from '../srs.js';
+import { reanalyze } from '../pipeline.js';
+import { esc, catBadge, toast, copyText, imageURL, allTags, goto, ls } from '../util.js';
+
+export async function renderProblem(root, id, { review = null } = {}) {
+  let p = await store.get('positions', id);
+  if (!p) { root.innerHTML = '<div class="wrap"><p>この局面は見つかりませんでした。</p></div>'; return; }
+  root.innerHTML = `<div class="wrap">
+    <header class="top"><h1>${review ? '復習' : '局面'}</h1>${review ? `<span class="sub">${review.index + 1} / ${review.total}</span>` : ''}</header>
+    <div class="cols">
+      <section>
+        <div id="stage"></div>
+        <div class="msg" id="msg" aria-live="polite"></div>
+        <div class="btns" id="ctrl">
+          <button class="b" id="retry">やり直す</button>
+          <button class="b" id="show">答えを見る</button>
+          ${review ? '<button class="b pri" id="next">次の問題</button>' : ''}
+        </div>
+        <div class="mode hidden" id="modeBox"><span>玉方の応手</span><button class="b small" data-mode="main">本手順</button><button class="b small" data-mode="random">変化もランダムに</button></div>
+        <div class="ans hidden" id="ans"></div>
+      </section>
+      <section id="side"></section>
+    </div></div>`;
+  const $ = s => root.querySelector(s);
+  const view = new BoardView($('#stage'));
+  let pos, node, practice = false, recorded = false, done = false, busy = false, timer = null;
+  let mode = ls.get('tq-mode', 'main');
+  const input = new MoveInput(view, m => submit(m));
+
+  const say = (t, kind) => { const m = $('#msg'); m.textContent = t; m.className = 'msg' + (kind ? ' ' + kind : ''); view.feedback(kind); };
+
+  function start() {
+    clearInterval(timer); timer = null;
+    pos = Position.fromSFEN(p.sfen);
+    view.last = -1; view.sel = null;
+    view.set(pos);
+    node = p.answer && p.answer.type === 'tree' ? p.answer.tree : null;
+    practice = false; done = false; busy = false;
+    $('#ans').classList.add('hidden');
+    $('#modeBox').classList.toggle('hidden', !node);
+    renderMode();
+    if (p.status !== 'ready') {
+      input.enabled = false;
+      say(p.status === 'error' ? `解析できませんでした: ${p.error || ''}` : p.status === 'review' ? '読み取り結果の確認が必要です' : '解析しています…');
+      return;
+    }
+    input.enabled = true;
+    const who = pos.turn === 0 ? '☗先手' : '☖後手';
+    const hint = { '詰将棋': '詰ませてください', '必至': '必至をかけてください', '逃れ': '詰みを逃れる手を指してください', '次の一手': '次の一手を指してください', '課題局面': '最善と思う手を指してください' }[p.category] || '最善手を指してください';
+    say(`${who}番です。${hint}`);
+  }
+
+  function renderMode() {
+    root.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('pri', b.dataset.mode === mode));
+  }
+
+  function apply(m) {
+    view.last = m.to;
+    pos = pos.play(m);
+    view.set(pos);
+  }
+
+  function submit(m) {
+    if (done || busy) return;
+    const usi = toUSI(m);
+    const a = p.answer || {};
+    if (a.type === 'tree' && node) {
+      const hit = node.find(x => x.m === usi);
+      if (!hit) { finish(false); return; }
+      apply(m);
+      if (!hit.d.length) { node = null; finish(true); return; }
+      const d = mode === 'random' ? hit.d[Math.floor(Math.random() * hit.d.length)] : hit.d[0];
+      busy = true; say('…');
+      setTimeout(() => {
+        apply(pos.findMove(d.m)); node = d.a; busy = false;
+        say(d === hit.d[0] ? `${d.j}。続けてください` : `変化 ${d.j}。続けてください`);
+      }, 450);
+      return;
+    }
+    if (a.type === 'candidates') {
+      const lines = a.lines || [];
+      const k = lines.findIndex(l => l.move === usi);
+      apply(m);
+      done = true;
+      if (k >= 0) {
+        say(`候補手の${k + 1}番目です（評価値 ${evalLabel(lines[k])}）`, k === 0 ? 'good' : '');
+        if (!recorded && !practice) record(true);
+      } else {
+        say('エンジンの上位の候補手には入っていません', 'bad');
+        if (!recorded && !practice) record(false);
+      }
+      showAnswer(false);
+      return;
+    }
+    // line（必至・逃れ・次の一手・分類なし）: 最初の1手で判定し、続きを見せる
+    const acc = a.accepted || [];
+    if (!acc.includes(usi)) { finish(false); return; }
+    apply(m);
+    finish(true);
+    if (a.pv && a.pv[0] === usi) playPV(a.pv.slice(1), 1);
+  }
+
+  function playPV(pv, startAt) {
+    let k = 0;
+    clearInterval(timer);
+    timer = setInterval(() => {
+      if (k >= pv.length || k >= 12) { clearInterval(timer); timer = null; return; }
+      const m = pos.findMove(pv[k]);
+      if (!m) { clearInterval(timer); timer = null; return; }
+      apply(m); k++;
+    }, 800);
+    void startAt;
+  }
+
+  function finish(ok) {
+    done = true;
+    if (ok) say(practice ? '変化も正解！' : recorded ? '正解！（記録は最初の挑戦のみ）' : '正解！', 'good');
+    else say('その手は正解ではありません', 'bad');
+    if (!recorded && !practice) record(ok);
+    showAnswer(false);
+  }
+
+  async function record(ok) {
+    recorded = true;
+    p = await updatePosition(p.id, srsNext(p, ok));
+    renderSide();
+  }
+
+  function showAnswer(play) {
+    const a = p.answer;
+    const box = $('#ans');
+    box.classList.remove('hidden');
+    if (!a) { box.innerHTML = '答えのデータがありません'; return; }
+    if (a.type === 'tree') {
+      const vs = a.variations || [];
+      box.innerHTML = `${esc(a.answerJa)}` + (vs.length ? `<div class="vars"><span>変化</span>${vs.map((v, i) => `<button class="var" data-var="${i}"><em>${esc(v.ply)}手目</em> ${esc(v.line)}<i>${esc(v.len)}手・解く</i></button>`).join('')}</div>` : '');
+    } else if (a.type === 'candidates') {
+      box.innerHTML = '上位の候補手は右の表のとおりです。<small>評価値が拮抗しているので、手の意味の違いを比べてみてください</small>';
+    } else {
+      const first = (a.pvJa || [])[0] || '';
+      const others = (a.accepted || []).length > 1 ? `<small>ほかに正解とした手: ${esc((p.analysis.lines || []).filter(l => a.accepted.includes(l.move) && l.move !== a.pv[0]).map(l => l.ja).join('、'))}</small>` : '';
+      box.innerHTML = `${esc(first)}<small>読み筋: ${esc((a.pvJa || []).join(' '))}</small>${others}`;
+    }
+    renderSide(true);
+    if (!play) return;
+    if (!recorded && !practice) record(false);
+    pos = Position.fromSFEN(p.sfen); view.last = -1; view.set(pos); done = true; node = null;
+    const pv = a.type === 'tree' ? a.solution : a.type === 'candidates' ? (a.lines[0] || {}).pv || [] : a.pv || [];
+    say('正解手順を再生しています');
+    let k = 0;
+    clearInterval(timer);
+    timer = setInterval(() => {
+      if (k >= pv.length || k >= 16) { clearInterval(timer); timer = null; say('再生が終わりました。「やり直す」で解き直せます'); return; }
+      const m = pos.findMove(pv[k]);
+      if (!m) { clearInterval(timer); timer = null; return; }
+      apply(m); k++;
+    }, 850);
+  }
+
+  function practiceVar(i) {
+    const v = (p.answer.variations || [])[i];
+    if (!v) return;
+    clearInterval(timer); timer = null;
+    pos = Position.fromSFEN(p.sfen);
+    let nodes = p.answer.tree, a = null;
+    for (let k = 0; k < v.path.length; k++) {
+      const mv = v.path[k];
+      if (k % 2 === 0) { a = nodes.find(x => x.m === mv); if (!a) return; } else { const d = a.d.find(x => x.m === mv); if (!d) return; nodes = d.a; }
+      apply(pos.findMove(mv));
+    }
+    node = nodes; practice = true; done = false; busy = false;
+    say(`変化：${v.line.split(' ')[0]} と応じた局面です。続きを詰ませてください`);
+    $('#stage').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  let revealed = false;
+  async function renderSide(reveal) {
+    if (reveal) revealed = true;
+    const side = $('#side');
+    const h = p.history || [];
+    const oks = h.filter(x => x.ok).length;
+    const lines = (p.analysis && p.analysis.lines) || [];
+    const thr = p.analysis && p.analysis.threat;
+    const tags = await allTags();
+    side.innerHTML = `
+      <div class="btns" style="margin-bottom:8px">${catBadge(p.category)}<select id="cat" aria-label="分類を変える">${CATEGORIES.map(c => `<option${c === p.category ? ' selected' : ''}>${c}</option>`).join('')}</select>${p.manualCategory ? '<span class="sub">手動で変更</span>' : ''}</div>
+      ${p.reason ? `<p class="sub" style="margin:4px 0 10px">${esc(p.reason)}${p.manualCategory && p.analysis ? `（自動の分類: ${esc(p.analysis.autoCategory)}）` : ''}</p>` : ''}
+      <dl class="meta">
+        <dt>復習成績</dt><dd>${h.length ? `${oks}/${h.length}回正解` : 'まだ解いていません'}</dd>
+        <dt>次の出題</dt><dd>${p.status === 'ready' ? esc(dueLabel(p)[0]) + `（${p.box || 0}/5段階）` : '—'}</dd>
+        <dt>登録</dt><dd>${new Date(p.createdAt).toLocaleDateString('ja-JP')}${p.profile ? '・' + esc(profileName(p.profile)) : ''}</dd>
+      </dl>
+      <h2>候補手</h2>
+      ${lines.length ? (revealed ? `<table class="cands"><thead><tr><th>手</th><th>評価値</th><th>読み筋</th></tr></thead><tbody>${lines.map(l => `<tr><td>${esc(l.ja)}</td><td class="num">${esc(evalLabel(l))}</td><td class="pv">${esc((l.pvJa || []).slice(1, 9).join(' '))}</td></tr>`).join('')}</tbody></table>${thr ? `<p class="note">相手の狙い: ${thr.inCheck ? '王手がかかっています' : esc((thr.pv || []).join(' '))}</p>` : ''}<p class="note">${esc(p.analysis.engine || '')}</p>`
+        : '<button class="b small" id="reveal">答えを見ずに候補手を表示</button>') : '<p class="sub">まだ解析されていません</p>'}
+      <h2>タグ</h2>
+      <div class="chips" id="tags">${(p.tags || []).map(t => `<button class="chip on" data-del="${esc(t)}" aria-label="${esc(t)}を外す">${esc(t)}<span class="x">×</span></button>`).join('')}</div>
+      <div class="btns" style="margin-top:8px"><input type="text" id="tagIn" list="tagList" placeholder="タグを追加" style="flex:1;min-width:0"><datalist id="tagList">${tags.map(t => `<option value="${esc(t)}">`).join('')}</datalist><button class="b small" id="tagAdd">追加</button></div>
+      <h2>メモ</h2>
+      <textarea id="note" placeholder="気づいたこと" style="font-family:var(--sans);font-size:15px">${esc(p.note || '')}</textarea>
+      <h2>書き出し・操作</h2>
+      <div class="btns">
+        <button class="b small" id="cpSfen">SFENをコピー</button>
+        <button class="b small" id="cpBod">BODをコピー</button>
+        <button class="b small" id="edit">局面を直す</button>
+        <button class="b small" id="re">解析し直す</button>
+        <button class="b small danger" id="del">削除</button>
+      </div>
+      <div id="imgWrap" style="margin-top:14px"></div>`;
+    if (p.imageId) {
+      const url = await imageURL(p.imageId);
+      if (url) side.querySelector('#imgWrap').innerHTML = `<details><summary class="sub" style="min-height:44px;display:flex;align-items:center;cursor:pointer">元の画像</summary><img src="${url}" alt="取り込んだ画像" style="width:100%;max-width:420px;border-radius:8px"></details>`;
+    }
+    side.querySelector('#cat').addEventListener('change', async e => { p = await updatePosition(p.id, { category: e.target.value, manualCategory: true }); renderSide(); start(); });
+    const rv = side.querySelector('#reveal'); if (rv) rv.addEventListener('click', () => renderSide(true));
+    side.querySelector('#tags').addEventListener('click', async e => {
+      const b = e.target.closest('[data-del]'); if (!b) return;
+      p = await updatePosition(p.id, { tags: (p.tags || []).filter(t => t !== b.dataset.del) }); renderSide();
+    });
+    const addTag = async () => {
+      const v = side.querySelector('#tagIn').value.trim();
+      if (!v) return;
+      if (!(p.tags || []).includes(v)) p = await updatePosition(p.id, { tags: [...(p.tags || []), v] });
+      renderSide();
+    };
+    side.querySelector('#tagAdd').addEventListener('click', addTag);
+    side.querySelector('#tagIn').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addTag(); } });
+    let noteTimer = null;
+    side.querySelector('#note').addEventListener('input', e => {
+      clearTimeout(noteTimer);
+      const v = e.target.value;
+      noteTimer = setTimeout(async () => { p = await updatePosition(p.id, { note: v }); }, 600);
+    });
+    side.querySelector('#cpSfen').addEventListener('click', () => copyText(Position.fromSFEN(p.sfen).toSFEN(), 'SFENをコピーしました'));
+    side.querySelector('#cpBod').addEventListener('click', () => copyText(Position.fromSFEN(p.sfen).toBOD(), 'BODをコピーしました'));
+    side.querySelector('#edit').addEventListener('click', () => goto(`#edit/${p.id}`));
+    side.querySelector('#re').addEventListener('click', async () => { await reanalyze(p.id); toast('解析し直しています'); goto('#inbox'); });
+    let delArm = 0;
+    side.querySelector('#del').addEventListener('click', async e => {
+      if (!delArm || Date.now() - delArm > 4000) { delArm = Date.now(); e.target.textContent = 'もう一度押すと削除'; return; }
+      await store.del('positions', p.id);
+      if (p.imageId) await store.del('images', p.imageId);
+      toast('削除しました');
+      if (review && review.next) review.next(); else goto('#list');
+    });
+  }
+
+  $('#retry').addEventListener('click', () => { if (p.status === 'ready') start(); });
+  $('#show').addEventListener('click', () => { if (p.status === 'ready') showAnswer(true); });
+  if (review) $('#next').addEventListener('click', () => review.next());
+  root.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => { mode = b.dataset.mode; ls.set('tq-mode', mode); renderMode(); }));
+  $('#ans').addEventListener('click', e => { const v = e.target.closest('[data-var]'); if (v) practiceVar(+v.dataset.var); });
+
+  start();
+  renderSide();
+  return () => clearInterval(timer);
+}
+
+function profileName(id) {
+  return { quest: '将棋クエスト', wars: '将棋ウォーズ', kiou: '棋桜', book: '書籍・図面', photo: '実物の写真', other: 'その他' }[id] || id;
+}

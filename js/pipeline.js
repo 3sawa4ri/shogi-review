@@ -1,0 +1,181 @@
+// 取り込み → 読み取り → 確認 → 解析（分類）までの流れ
+//
+// 局面の status:
+//   reading   画像を読み取り中
+//   review    読み取り結果の確認待ち（自信のないマスがある、駒数が合わないなど）
+//   queued    解析待ち
+//   analyzing 解析中
+//   ready     分類済み（復習できる）
+//   error     読み取りか解析に失敗
+import { store, addPosition, updatePosition, newId, emit } from './store.js';
+import { read, learn, seedTemplates } from './recognize/reader.js';
+import { classify, DEFAULTS } from './classify.js';
+import { engine } from './engine.js';
+import { Position } from './shogi.js';
+
+export const SETTINGS_DEFAULT = {
+  defaultProfile: 'quest',
+  autoConfirm: true,       // 読み取りに問題がなければ確認なしで解析へ
+  engine: { Threads: 1, USI_Hash: 64 },
+  classify: { ...DEFAULTS },
+};
+
+export async function getSettings() {
+  const s = await store.kvGet('settings', {});
+  return {
+    ...SETTINGS_DEFAULT, ...s,
+    engine: { ...SETTINGS_DEFAULT.engine, ...(s.engine || {}) },
+    classify: { ...SETTINGS_DEFAULT.classify, ...(s.classify || {}) },
+  };
+}
+export async function saveSettings(s) { await store.kvSet('settings', s); engine.setOptions(s.engine); }
+
+export async function init() {
+  await store.persist();
+  for (const prof of ['quest', 'wars', 'photo', 'book']) await seedTemplates(prof);
+  const s = await getSettings();
+  engine.setOptions(s.engine);
+  // 前回、途中で閉じたものを戻す
+  for (const p of await store.all('positions')) {
+    if (p.status === 'reading') await updatePosition(p.id, { status: 'error', error: '読み取りの途中で終了しました。もう一度読み取ってください' });
+    if (p.status === 'analyzing') await updatePosition(p.id, { status: 'queued' });
+  }
+  runQueue();
+}
+
+// 画像を取り込む
+export async function addImages(files, profile) {
+  const s = await getSettings();
+  profile = profile || s.defaultProfile;
+  const ids = [];
+  for (const f of files) {
+    if (!f.type.startsWith('image/')) continue;
+    const imageId = newId('img');
+    await store.put('images', { id: imageId, blob: f, name: f.name || '', addedAt: Date.now() });
+    const p = await addPosition({ id: newId(), imageId, profile, status: 'reading', source: 'image' });
+    ids.push(p.id);
+  }
+  readAll(ids);
+  return ids;
+}
+
+let reading = Promise.resolve();
+function readAll(ids) {
+  reading = reading.then(async () => { for (const id of ids) await readOne(id); });
+}
+
+export async function readOne(id, opts = {}) {
+  const p = await store.get('positions', id);
+  if (!p) return;
+  const s = await getSettings();
+  try {
+    await updatePosition(id, { status: 'reading' });
+    const im = await store.get('images', p.imageId);
+    const r = await read(im.blob, opts.profile || p.profile, { quad: opts.quad });
+    const dup = await findDuplicate(r.sfen, id);
+    if (dup) r.problems.push('同じ局面がすでに登録されています（不要なら削除してください）');
+    // 手番が分からないとき（写真・図面など）は、人が選ぶまで確定しない
+    const ok = r.found && r.turnKnown && !r.unsure.length && !r.problems.length && !Position.fromSFEN(r.sfen).validate().length;
+    const fields = {
+      sfen: r.sfen, quad: r.quad, profile: opts.profile || p.profile,
+      readInfo: { unsure: r.unsure, problems: r.problems, found: r.found, handsAuto: r.handsAuto, turnKnown: r.turnKnown, turnHow: r.turnHow },
+      status: ok && s.autoConfirm && !opts.keepReview ? 'queued' : 'review', error: '',
+    };
+    await updatePosition(id, fields);
+    if (fields.status === 'queued') runQueue();
+    return r;
+  } catch (e) {
+    console.error(e);
+    await updatePosition(id, { status: 'error', error: e.message || String(e) });
+  }
+}
+
+// 同じ局面（盤・持ち駒・手番）がすでにあるか
+export async function findDuplicate(sfen, exceptId) {
+  const key = Position.fromSFEN(sfen).toSFEN();
+  for (const q of await store.all('positions')) {
+    if (q.id === exceptId || !q.sfen || q.status === 'error') continue;
+    try { if (Position.fromSFEN(q.sfen).toSFEN() === key) return q; } catch (e) { /* 壊れた局面は無視 */ }
+  }
+  return null;
+}
+
+// 人が確認・修正した局面で確定する（手本も学習する）
+export async function confirm(id, sfen, quad) {
+  const p = await store.get('positions', id);
+  if (!p) return;
+  let learned = 0;
+  if (p.imageId && quad) {
+    try {
+      const im = await store.get('images', p.imageId);
+      learned = await learn(im.blob, p.profile, quad, sfen, { handsFromImage: !!(p.readInfo && p.readInfo.handsAuto) });
+    } catch (e) { console.error(e); }
+  }
+  await updatePosition(id, { sfen, quad, status: 'queued', error: '', learned });
+  runQueue();
+  return learned;
+}
+
+export async function addManual(sfen) {
+  const p = await addPosition({ id: newId(), sfen: Position.fromSFEN(sfen).toSFEN(), status: 'queued', source: 'manual', profile: '' });
+  runQueue();
+  return p;
+}
+
+export async function reanalyze(id) {
+  await updatePosition(id, { status: 'queued' });
+  runQueue();
+}
+
+// 解析の順番待ち（1つずつ）
+let running = false;
+export const progress = { id: null, step: '' };
+export async function runQueue() {
+  if (running) return;
+  running = true;
+  try {
+    for (;;) {
+      const q = (await store.byIndex('positions', 'status', 'queued')).sort((a, b) => a.updatedAt - b.updatedAt);
+      if (!q.length) break;
+      const p = q[0];
+      progress.id = p.id;
+      await updatePosition(p.id, { status: 'analyzing' });
+      const s = await getSettings();
+      try {
+        await engine.init(step => { progress.step = step; emit('progress', progress); });
+        const r = await classify(p.sfen, s.classify, step => { progress.step = step; emit('progress', progress); });
+        if (r.category === 'エラー') {
+          await updatePosition(p.id, { status: 'error', error: r.reason });
+        } else {
+          const keep = p.manualCategory ? { category: p.category } : { category: r.category };
+          await updatePosition(p.id, { ...keep, status: 'ready', reason: r.reason, analysis: { lines: r.lines, threat: r.threat || null, engine: r.engine, analyzedAt: r.analyzedAt, autoCategory: r.category }, answer: r.answer || null, error: '' });
+        }
+      } catch (e) {
+        console.error(e);
+        await updatePosition(p.id, { status: 'error', error: e.message || String(e) });
+        if (engine.status === 'error') break; // エンジン自体が動かないときは止める
+      }
+    }
+  } finally {
+    running = false;
+    progress.id = null; progress.step = '';
+    emit('progress', progress);
+  }
+}
+
+// 共有（Android の「共有」から送られた画像）を取り込む
+export async function takeShared() {
+  if (!('caches' in self)) return 0;
+  const c = await caches.open('share-inbox');
+  const keys = await c.keys();
+  const files = [];
+  for (const k of keys) {
+    const r = await c.match(k);
+    const b = await r.blob();
+    const name = decodeURIComponent(new URL(k.url).searchParams.get('name') || 'shared.png');
+    files.push(new File([b], name, { type: b.type || 'image/png' }));
+    await c.delete(k);
+  }
+  if (files.length) await addImages(files);
+  return files.length;
+}

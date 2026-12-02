@@ -1,0 +1,346 @@
+// 画面の切り替えと、ホーム・取り込み・一覧・復習・設定の各画面
+import { store, onChange, addPosition } from './store.js';
+import { init, addImages, getSettings, saveSettings, progress, runQueue, takeShared, readOne } from './pipeline.js';
+import { CATEGORIES, DEFAULTS } from './classify.js';
+import { PROFILES, clearCache } from './recognize/reader.js';
+import { engine } from './engine.js';
+import { isDue, dueLabel } from './srs.js';
+import { renderProblem } from './views/problem.js';
+import { renderEditor } from './views/editor.js';
+import { esc, catBadge, toast, imageURL, allTags, goto, ls } from './util.js';
+
+const main = document.getElementById('main');
+let cleanup = null;
+const STATUS_JA = { reading: '読み取り中', review: '確認待ち', queued: '解析待ち', analyzing: '解析中', ready: '分類済み', error: 'エラー' };
+
+// ------------------------------------------------------------ 画面の切り替え
+async function route() {
+  if (cleanup) { try { cleanup(); } catch (e) { /* 何もしない */ } cleanup = null; }
+  const h = location.hash.slice(1) || 'home';
+  const [path, qs] = h.split('?');
+  const q = new URLSearchParams(qs || '');
+  const [name, arg] = path.split('/');
+  document.querySelectorAll('nav.tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === ({ edit: 'inbox', new: 'inbox', p: 'list' }[name] || name)));
+  window.scrollTo(0, 0);
+  try {
+    if (name === 'inbox') await renderInbox();
+    else if (name === 'edit') await renderEditor(main, arg);
+    else if (name === 'new') await renderEditor(main, null);
+    else if (name === 'list') await renderList(q);
+    else if (name === 'p') cleanup = await renderProblem(main, arg);
+    else if (name === 'review') await renderReview(q);
+    else if (name === 'settings') await renderSettings();
+    else await renderHome();
+  } catch (e) {
+    console.error(e);
+    main.innerHTML = `<div class="wrap"><div class="alert err">画面を表示できませんでした: ${esc(e.message)}</div></div>`;
+  }
+  updateBadge();
+}
+
+async function updateBadge() {
+  const all = await store.all('positions');
+  const n = all.filter(p => p.status === 'review' || p.status === 'error').length;
+  const a = document.querySelector('nav.tabs a[data-tab="inbox"] .badge');
+  a.textContent = n; a.classList.toggle('hidden', !n);
+}
+
+// ------------------------------------------------------------ ホーム
+async function renderHome() {
+  const all = await store.all('positions');
+  const ready = all.filter(p => p.status === 'ready');
+  const due = ready.filter(isDue);
+  const pending = all.filter(p => p.status !== 'ready').length;
+  const tags = new Map();
+  for (const p of ready) for (const t of p.tags || []) tags.set(t, (tags.get(t) || 0) + 1);
+  main.innerHTML = `<div class="wrap">
+    <header class="top"><img src="icons/icon-192.png" alt=""><h1>局面復習帳</h1></header>
+    <p class="sub" id="eng">${engineLine()}</p>
+    <a class="big" href="#review"><span>今日の復習<br><span style="font-size:14px;opacity:.8">間隔をあけて出し直す問題</span></span><strong>${due.length}</strong></a>
+    ${pending ? `<p class="sub"><a href="#inbox">取り込み中・確認待ちが${pending}件あります</a></p>` : ''}
+    <h2>分類ごと</h2>
+    <div class="tiles">${CATEGORIES.map(c => {
+      const list = ready.filter(p => p.category === c), d = list.filter(isDue).length;
+      return `<a class="tile" href="#review?c=${encodeURIComponent(c)}">${catBadge(c)}<strong>${list.length}</strong><span>${d ? `<span class="due">今日${d}問</span>` : '今日はなし'}</span></a>`;
+    }).join('')}</div>
+    ${tags.size ? `<h2>タグごと</h2><div class="chips">${[...tags.entries()].sort((a, b) => b[1] - a[1]).map(([t, n]) => `<a class="chip" href="#review?t=${encodeURIComponent(t)}">${esc(t)} <span class="sub">${n}</span></a>`).join('')}</div>` : ''}
+    ${!all.length ? `<h2>はじめに</h2><p>将棋クエストなどの画面で「シェアする」からこのアプリを選ぶか、「取り込み」から画像を選ぶと、局面を読み取って自動で分類します。</p>` : ''}
+  </div>`;
+}
+
+function engineLine() {
+  if (engine.status === 'ready') return `エンジン: ${esc(engine.name)}（準備できています）`;
+  if (engine.status === 'loading') return 'エンジンを準備しています…';
+  if (engine.status === 'error') return `エンジンを動かせません: ${esc(engine.error)}`;
+  return 'エンジン: つようら王11micro（解析のときに読み込みます）';
+}
+
+// ------------------------------------------------------------ 取り込み
+async function renderInbox() {
+  const s = await getSettings();
+  const all = (await store.all('positions')).filter(p => p.status !== 'ready').sort((a, b) => b.createdAt - a.createdAt);
+  main.innerHTML = `<div class="wrap">
+    <header class="top"><h1>取り込み</h1></header>
+    <div class="field"><label for="prof">画像の種類</label>
+      <select id="prof">${Object.entries(PROFILES).map(([k, v]) => `<option value="${k}"${k === s.defaultProfile ? ' selected' : ''}>${esc(v.name)}</option>`).join('')}</select></div>
+    <div class="btns">
+      <label class="b pri"><input type="file" id="files" accept="image/*" multiple hidden>画像を選ぶ</label>
+      <a class="b" href="#new" style="text-decoration:none">手で入力する</a>
+    </div>
+    <p class="note">アプリの「シェアする」からこのアプリを選んでも取り込めます。そのときは、ここで選んだ種類で読み取ります。</p>
+    <div id="prog"></div>
+    <h2>処理中・確認待ち</h2>
+    <ul class="list" id="list">${all.length ? '' : '<li class="sub" style="padding:12px 4px">ありません</li>'}</ul>
+  </div>`;
+  main.querySelector('#prof').addEventListener('change', async e => { s.defaultProfile = e.target.value; await saveSettings(s); });
+  main.querySelector('#files').addEventListener('change', async e => {
+    const files = [...e.target.files]; e.target.value = '';
+    if (!files.length) return;
+    await addImages(files, main.querySelector('#prof').value);
+    toast(`${files.length}枚を取り込みました`);
+    renderInbox();
+  });
+  const ul = main.querySelector('#list');
+  for (const p of all) {
+    const li = document.createElement('li');
+    const thumb = p.imageId ? await imageURL(p.imageId) : '';
+    const target = p.status === 'review' || (p.status === 'error' && p.imageId) ? `#edit/${p.id}` : `#p/${p.id}`;
+    li.innerHTML = `<a href="${target}">${thumb ? `<img class="thumb" src="${thumb}" alt="">` : '<span class="thumb"></span>'}<span><span class="t">${esc(STATUS_JA[p.status] || p.status)}</span><br><span class="s">${esc(p.status === 'error' ? p.error || '' : p.status === 'review' ? reviewNote(p) : PROFILES[p.profile] ? PROFILES[p.profile].name : '手入力')}</span></span><span class="r">${p.status === 'review' ? '確認する' : ''}</span></a>`;
+    ul.appendChild(li);
+  }
+  showProgress();
+}
+
+function reviewNote(p) {
+  const r = p.readInfo || {};
+  const n = (r.unsure || []).length;
+  if (!r.found) return '盤が見つかりませんでした';
+  if (r.turnKnown === false) return '手番を選んでください';
+  if ((r.problems || []).length) return r.problems[0];
+  return n ? `自信のないところが${n}か所` : '内容を確かめてください';
+}
+
+function showProgress() {
+  const el = main.querySelector('#prog');
+  if (!el) return;
+  el.innerHTML = progress.id ? `<div class="alert">解析中: ${esc(progress.step || '')}</div>` : '';
+}
+
+// ------------------------------------------------------------ 一覧
+async function renderList(q) {
+  const cat = q.get('c') || '', tag = q.get('t') || '', word = q.get('q') || '';
+  const all = (await store.all('positions')).filter(p => p.status === 'ready').sort((a, b) => b.createdAt - a.createdAt);
+  const tags = await allTags();
+  const shown = all.filter(p => (!cat || p.category === cat) && (!tag || (p.tags || []).includes(tag)) && (!word || (p.note || '').includes(word) || (p.reason || '').includes(word)));
+  const href = (c, t) => `#list?${new URLSearchParams({ ...(c ? { c } : {}), ...(t ? { t } : {}) })}`;
+  main.innerHTML = `<div class="wrap">
+    <header class="top"><h1>一覧</h1><span class="sub">${shown.length}件</span></header>
+    <div class="scroll"><a class="chip${!cat ? ' on' : ''}" href="${href('', tag)}">すべて</a>${CATEGORIES.map(c => `<a class="chip${cat === c ? ' on' : ''}" href="${href(c, tag)}">${esc(c)} <span>${all.filter(p => p.category === c).length}</span></a>`).join('')}</div>
+    <div class="btns" style="margin:10px 0">
+      <select id="tag" aria-label="タグで絞り込む"><option value="">タグ: すべて</option>${tags.map(t => `<option${t === tag ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>
+      <a class="b small" style="text-decoration:none" href="#review?${new URLSearchParams({ ...(cat ? { c: cat } : {}), ...(tag ? { t: tag } : {}) })}">この条件で復習</a>
+    </div>
+    <ul class="list" id="ul">${shown.length ? '' : '<li class="sub" style="padding:12px 4px">該当する局面はありません</li>'}</ul></div>`;
+  main.querySelector('#tag').addEventListener('change', e => goto(href(cat, e.target.value)));
+  const ul = main.querySelector('#ul');
+  for (const p of shown.slice(0, 300)) {
+    const li = document.createElement('li');
+    const thumb = p.imageId ? await imageURL(p.imageId) : '';
+    const best = p.analysis && p.analysis.lines && p.analysis.lines[0];
+    const [dl, dc] = dueLabel(p);
+    li.innerHTML = `<a href="#p/${p.id}">${thumb ? `<img class="thumb" src="${thumb}" alt="">` : '<span class="thumb"></span>'}<span><span class="t">${catBadge(p.category)} ${best && p.category !== '課題局面' ? '' : ''}${esc((p.tags || []).join('・'))}</span><br><span class="s">${esc(p.reason || '')}</span></span><span class="r${dc ? ' due' : ''}" style="${dc ? 'color:var(--shu);font-weight:700' : ''}">${esc(dl)}<br><span class="s">${(p.history || []).slice(-5).map(x => x.ok ? '○' : '×').join('')}</span></span></a>`;
+    ul.appendChild(li);
+  }
+}
+
+// ------------------------------------------------------------ 復習
+async function renderReview(q) {
+  const cat = q.get('c') || '', tag = q.get('t') || '', all = q.get('all') === '1';
+  const pool = (await store.all('positions')).filter(p => p.status === 'ready' && (!cat || p.category === cat) && (!tag || (p.tags || []).includes(tag)));
+  const queue = (all ? pool : pool.filter(isDue)).sort((a, b) => (a.due || 0) - (b.due || 0)).map(p => p.id);
+  const label = [cat, tag && `タグ「${tag}」`].filter(Boolean).join('・') || 'すべて';
+  if (!queue.length) {
+    main.innerHTML = `<div class="wrap"><header class="top"><h1>復習</h1></header>
+      <p>${esc(label)}の今日の復習は終わりです 🎉</p>
+      ${pool.length ? `<div class="btns"><a class="b" style="text-decoration:none" href="#review?${new URLSearchParams({ ...(cat ? { c: cat } : {}), ...(tag ? { t: tag } : {}), all: '1' })}">期限前の問題も解く（${pool.length}問）</a></div>` : ''}
+      <h2>ほかの分類</h2><div class="chips">${CATEGORIES.map(c => `<a class="chip" href="#review?c=${encodeURIComponent(c)}">${esc(c)}</a>`).join('')}</div></div>`;
+    return;
+  }
+  let i = 0;
+  const show = async () => {
+    if (cleanup) { cleanup(); cleanup = null; }
+    if (i >= queue.length) { goto(`#review?${new URLSearchParams({ ...(cat ? { c: cat } : {}), ...(tag ? { t: tag } : {}) })}&done=${Date.now()}`); return; }
+    cleanup = await renderProblem(main, queue[i], { review: { index: i, total: queue.length, label, next: () => { i++; show(); } } });
+    window.scrollTo(0, 0);
+  };
+  show();
+}
+
+// ------------------------------------------------------------ 設定
+async function renderSettings() {
+  const s = await getSettings();
+  const tpl = await store.all('templates');
+  const byProf = {};
+  for (const t of tpl) byProf[t.profile] = (byProf[t.profile] || 0) + 1;
+  const cores = navigator.hardwareConcurrency || 2;
+  const fields = [
+    ['movetimeMs', '1局面の思考時間（ミリ秒）', 500, 20000, 500],
+    ['nextGap', '次の一手: 最善手と次善手の差（点）', 100, 3000, 50],
+    ['nextMinEval', '次の一手: 最善手の評価値の下限', -3000, 3000, 50],
+    ['closeGap', '課題局面: 上位3手の差（点以内）', 10, 500, 10],
+    ['closeMaxAbs', '課題局面: 形勢の偏りの上限（点）', 200, 5000, 100],
+    ['escapeLoseCp', '逃れ: 負けとみなす評価値（以下）', -5000, 0, 100],
+    ['hisshiProbeCp', '必至: 追加で調べる評価値（以上）', 500, 10000, 100],
+    ['threatMs', '逃れ: 相手の狙いを読む時間（ミリ秒）', 200, 10000, 100],
+    ['tsumeMaxPly', '詰将棋: 探す最大手数', 3, 21, 2],
+    ['tsumeTimeSec', '詰将棋: 制限時間（秒）', 3, 120, 1],
+  ];
+  main.innerHTML = `<div class="wrap">
+    <header class="top"><h1>設定</h1></header>
+    <h2>エンジン</h2>
+    <p class="sub">${engineLine()}</p>
+    <div class="grid2">
+      <div class="field"><label for="th">スレッド数（この端末のCPU: ${cores}）</label><input type="number" id="th" min="1" max="${Math.max(1, cores - 1)}" value="${s.engine.Threads}"></div>
+      <div class="field"><label for="hash">置換表のメモリ（MB）</label><select id="hash">${[16, 32, 64, 128, 256].map(v => `<option${v === s.engine.USI_Hash ? ' selected' : ''}>${v}</option>`).join('')}</select></div>
+    </div>
+    <div class="btns"><button class="b small" id="warm">エンジンを準備する</button></div>
+    <h2>分類のしきい値</h2>
+    <div class="grid2">${fields.map(([k, l, mn, mx, st]) => `<div class="field"><label for="f_${k}">${esc(l)}</label><input type="number" id="f_${k}" data-k="${k}" min="${mn}" max="${mx}" step="${st}" value="${s.classify[k]}"></div>`).join('')}</div>
+    <div class="btns"><button class="b small" id="resetCls">初期値に戻す</button><button class="b small" id="reAll">すべて解析し直す</button></div>
+    <h2>読み取り</h2>
+    <label class="btns" style="min-height:44px"><input type="checkbox" id="auto"${s.autoConfirm ? ' checked' : ''} style="width:22px;height:22px"> 問題がなければ確認なしで解析へ進む</label>
+    <p class="sub">覚えた駒の手本: ${Object.entries(PROFILES).map(([k, v]) => `${esc(v.name)} ${byProf[k] || 0}`).join('・')}</p>
+    <div class="btns"><select id="resetProf">${Object.entries(PROFILES).map(([k, v]) => `<option value="${k}">${esc(v.name)}</option>`).join('')}</select><button class="b small danger" id="resetTpl">この種類の手本を消す</button></div>
+    <h2>バックアップ</h2>
+    <p class="sub">データはこの端末の中だけにあります。機種変更の前などに書き出してください。</p>
+    <div class="btns">
+      <button class="b small" id="exp">書き出す（画像なし）</button>
+      <button class="b small" id="expImg">書き出す（画像つき）</button>
+      <label class="b small"><input type="file" id="imp" accept="application/json,.json" hidden>読み込む</label>
+    </div>
+    <h2>このアプリについて</h2>
+    <p class="sub">思考エンジン: やねうら王（GPLv3）／評価関数: つようら王11micro（MIT、やねうら王プロジェクト）。詳しくは <a href="LICENSES.md">LICENSES.md</a>。</p>
+  </div>`;
+  const $ = x => main.querySelector(x);
+  const save = async () => { await saveSettings(s); toast('保存しました'); };
+  $('#th').addEventListener('change', e => { s.engine.Threads = Math.max(1, Math.min(cores, +e.target.value || 1)); save(); });
+  $('#hash').addEventListener('change', e => { s.engine.USI_Hash = +e.target.value; save(); });
+  main.querySelectorAll('[data-k]').forEach(inp => inp.addEventListener('change', () => { s.classify[inp.dataset.k] = +inp.value; save(); }));
+  $('#resetCls').addEventListener('click', async () => { s.classify = { ...DEFAULTS }; await save(); renderSettings(); });
+  $('#reAll').addEventListener('click', async () => {
+    for (const p of await store.all('positions')) if (p.status === 'ready' || p.status === 'error') { if (p.sfen) await store.put('positions', { ...p, status: 'queued' }); }
+    runQueue(); toast('解析し直しています'); goto('#inbox');
+  });
+  $('#auto').addEventListener('change', e => { s.autoConfirm = e.target.checked; save(); });
+  $('#warm').addEventListener('click', async () => {
+    $('#warm').disabled = true;
+    try { await engine.init(t => { main.querySelector('.sub').textContent = t; }); toast('エンジンの準備ができました'); }
+    catch (e) { toast(e.message); }
+    renderSettings();
+  });
+  let arm = 0;
+  $('#resetTpl').addEventListener('click', async e => {
+    if (!arm || Date.now() - arm > 4000) { arm = Date.now(); e.target.textContent = 'もう一度押すと消します'; return; }
+    const prof = $('#resetProf').value;
+    for (const t of await store.byIndex('templates', 'profile', prof)) await store.del('templates', t.id);
+    clearCache(); toast('消しました'); renderSettings();
+  });
+  $('#exp').addEventListener('click', () => exportData(false));
+  $('#expImg').addEventListener('click', () => exportData(true));
+  $('#imp').addEventListener('change', async e => { const f = e.target.files[0]; e.target.value = ''; if (f) await importData(f); });
+}
+
+async function exportData(withImages) {
+  const data = { app: 'shogi-lab', version: 1, exportedAt: Date.now(), positions: await store.all('positions'), templates: await store.all('templates'), settings: await getSettings(), images: [] };
+  if (withImages) for (const im of await store.all('images')) data.images.push({ id: im.id, name: im.name, type: im.blob.type, data: await blobToB64(im.blob) });
+  const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
+  const a = document.createElement('a'), d = new Date();
+  a.href = URL.createObjectURL(blob);
+  a.download = `shogi-lab-${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}.json`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  toast('書き出しました');
+}
+
+async function importData(file) {
+  try {
+    const d = JSON.parse(await file.text());
+    if (d.app !== 'shogi-lab') throw new Error('このアプリのバックアップではありません');
+    for (const p of d.positions || []) await store.put('positions', p);
+    for (const t of d.templates || []) await store.put('templates', t);
+    for (const im of d.images || []) await store.put('images', { id: im.id, name: im.name, blob: b64ToBlob(im.data, im.type), addedAt: Date.now() });
+    if (d.settings) await saveSettings(d.settings);
+    clearCache();
+    toast(`${(d.positions || []).length}件を読み込みました`);
+    goto('#home');
+  } catch (e) { toast('読み込めませんでした: ' + e.message); }
+}
+
+const blobToB64 = b => new Promise(res => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.readAsDataURL(b); });
+function b64ToBlob(s, type) { const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new Blob([u], { type }); }
+
+// ------------------------------------------------------------ 起動
+async function seedLegacy() {
+  if (await store.kvGet('seededLegacy', false)) return;
+  try {
+    const d = await (await fetch('data/legacy.json')).json();
+    for (const x of d.problems || []) {
+      if (await store.get('positions', x.id)) continue;
+      await addPosition({
+        id: x.id, sfen: x.sfen, status: 'ready', category: '詰将棋', source: 'legacy', profile: 'quest',
+        reason: `王手の連続で${x.solution.length}手で詰みます（詰めチャレ復習帳から引き継ぎ）`,
+        answer: { type: 'tree', len: x.solution.length, answerJa: x.answerJa, solution: x.solution, variations: x.variations, tree: x.tree },
+        analysis: null, tags: ['詰めチャレ', x.difficulty].filter(Boolean),
+        note: x.point || '', createdAt: x.addedAt || Date.now(),
+      });
+    }
+  } catch (e) { console.warn(e); }
+  await store.kvSet('seededLegacy', true);
+}
+
+async function boot() {
+  // エンジンのスレッドに必要な「クロスオリジン分離」は Service Worker が付ける。最初の1回だけ再読み込みが要る
+  if ('serviceWorker' in navigator) {
+    try {
+      const reg = await navigator.serviceWorker.register('sw.js');
+      if (!self.crossOriginIsolated && !ls.get('coi-reloaded', '')) {
+        await navigator.serviceWorker.ready;
+        ls.set('coi-reloaded', '1');
+        location.reload();
+        return;
+      }
+      if (self.crossOriginIsolated) ls.set('coi-reloaded', '');
+      reg.addEventListener('updatefound', () => {
+        const w = reg.installing;
+        w && w.addEventListener('statechange', () => {
+          if (w.state === 'activated' && navigator.serviceWorker.controller) showUpdateBar();
+        });
+      });
+    } catch (e) { console.warn(e); }
+  }
+  await init();
+  await seedLegacy();
+  window.addEventListener('hashchange', route);
+  onChange(kind => {
+    if (kind === 'progress') { showProgress(); const e = document.getElementById('eng'); if (e) e.innerHTML = engineLine(); }
+    if (kind === 'positions') { updateBadge(); if ((location.hash || '').startsWith('#inbox')) debounceInbox(); }
+  });
+  const shared = await takeShared();
+  if (shared) { toast(`共有された画像を${shared}枚取り込みました`); location.hash = '#inbox'; }
+  route();
+}
+
+let inboxTimer = null;
+function debounceInbox() { clearTimeout(inboxTimer); inboxTimer = setTimeout(() => { if ((location.hash || '').startsWith('#inbox')) renderInbox(); }, 400); }
+
+function showUpdateBar() {
+  if (document.getElementById('upd')) return;
+  const bar = document.createElement('div');
+  bar.id = 'upd'; bar.className = 'toast'; bar.style.display = 'flex'; bar.style.justifyContent = 'space-between'; bar.style.alignItems = 'center';
+  bar.innerHTML = '<span>新しいバージョンがあります</span><button class="b small">更新する</button>';
+  bar.querySelector('button').addEventListener('click', () => location.reload());
+  document.body.appendChild(bar);
+}
+
+void readOne;
+boot();

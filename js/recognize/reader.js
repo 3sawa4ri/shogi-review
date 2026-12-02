@@ -474,6 +474,8 @@ export async function templatesFor(profile, own = false) {
 }
 
 export function clearCache() { cache.clear(); }
+// 動作確認用（labtest/dbg_hands.py）: 最後に読んだ図面の持ち駒の切り出し結果
+export const paperHandsDebug = () => paperHands.debug;
 
 // 駒を判定。返り値 {v: 盤の値（先手+ 後手-, 0=空）, score, margin, sure}
 export function matchCell(f, tpls, inkEmpty, occupied = null) {
@@ -650,6 +652,261 @@ export function lastMoveSquare(rb, board = null) {
   return score.indexOf(sorted[0]);
 }
 
+// ------------------------------------------------------------------ 盤の外の持ち駒（図面・写真）
+// 盤上の駒を数えて足りない駒を出し、四隅の外側から駒（図面は文字、写真は実物の駒）を探す。
+// どちらの持ち駒かは、駒の向き（後手の駒・文字は逆さ）で決め、迷うときは盤のどちら側にあるかで決める。
+
+// 盤のマス座標 (u, v) の範囲を、1マス CW×CH の画像として切り出す。画像の外は a=0
+function warpCells(img, quad, u0, v0, u1, v1, k = 1) {
+  const map = I.cellMapper(quad), CW = 48 * k, CH = 52 * k;
+  const W = Math.round((u1 - u0) * CW), H = Math.round((v1 - v0) * CH);
+  const out = new Uint8ClampedArray(W * H * 4), d = img.d;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const [sx, sy] = map(u0 + (x + 0.5) / CW, v0 + (y + 0.5) / CH);
+    const o = (y * W + x) * 4;
+    if (sx < 0 || sy < 0 || sx > img.w - 1 || sy > img.h - 1) { out[o] = out[o + 1] = out[o + 2] = 255; out[o + 3] = 0; continue; }
+    const X = Math.floor(sx), Y = Math.floor(sy), fx = sx - X, fy = sy - Y;
+    const X1 = Math.min(img.w - 1, X + 1), Y1 = Math.min(img.h - 1, Y + 1);
+    for (let c = 0; c < 3; c++) {
+      out[o + c] = (d[(Y * img.w + X) * 4 + c] * (1 - fx) + d[(Y * img.w + X1) * 4 + c] * fx) * (1 - fy)
+        + (d[(Y1 * img.w + X) * 4 + c] * (1 - fx) + d[(Y1 * img.w + X1) * 4 + c] * fx) * fy;
+    }
+    out[o + 3] = 255;
+  }
+  return { w: W, h: H, d: out, u0, v0, k };
+}
+
+// 盤上にない駒の数（本来の枚数 − 盤上の枚数）
+function missingPieces(board) {
+  const have = {};
+  for (const v of board) if (v) { const t = base(Math.abs(v)); have[t] = (have[t] || 0) + 1; }
+  const miss = {};
+  for (let t = 1; t <= 7; t++) miss[t] = Math.max(0, TOTAL[t] - (have[t] || 0));
+  return miss;
+}
+
+// 漢数字（一 二 三 十）を横画の数で読む。読めなければ null
+function numeralOf(mask, w, h) {
+  const rows = [];
+  for (let y = 0; y < h; y++) { let k = 0; for (let x = 0; x < w; x++) k += mask[y * w + x]; rows.push(k / w); }
+  const cols = [];
+  for (let x = 0; x < w; x++) { let k = 0; for (let y = 0; y < h; y++) k += mask[y * w + x]; cols.push(k / h); }
+  const mx = Math.max(...rows);
+  if (mx < 0.35) return null;
+  // 横画の数 = 行ごとの墨の量の山の数（山は最大の半分以上、谷は3割未満）
+  let strokes = 0, inS = false;
+  for (const r of rows) { if (r >= mx * 0.5 && !inS) { strokes++; inS = true; } else if (r < mx * 0.3) inS = false; }
+  const tall = Math.max(...cols) > 0.65; // 縦画
+  const mid = rows.filter(r => r >= mx * 0.3 && r < mx * 0.5).length / h; // 横画でも空白でもない行（ほかの字形）
+  if (tall && strokes === 1) return 10;
+  if (tall || mid > 0.3) return null;
+  return strokes >= 1 && strokes <= 3 ? strokes : null;
+}
+
+// 文字の範囲だけを残して（周りの文字のかけらは紙の色で消して）余白をつけて切り出す
+function glyphCrop(E, x0, y0, x1, y1, pad, bg = 255) {
+  const gw = x1 - x0 + 1, gh = y1 - y0 + 1, m = Math.round(Math.max(gw, gh) * pad);
+  const c = I.crop(E, x0 - m, y0 - m, x1 + 1 + m, y1 + 1 + m);
+  const ox = Math.max(0, Math.round(x0 - m)), oy = Math.max(0, Math.round(y0 - m));
+  for (let y = 0; y < c.h; y++) for (let x = 0; x < c.w; x++) {
+    const X = ox + x, Y = oy + y;
+    if (X >= x0 && X <= x1 && Y >= y0 && Y <= y1) continue;
+    const o = (y * c.w + x) * 4; c.d[o] = c.d[o + 1] = c.d[o + 2] = bg;
+  }
+  return c;
+}
+
+// 持ち駒の候補の種類ごとの一致度（向きは問わない）。返り値 [{t, score}]（高い順）
+function typeScores(f, tpls) {
+  const best = {};
+  for (const t of tpls) {
+    if (t.kind !== 'piece' || t.vec.length !== f.vec.length || t.label > 7) continue;
+    for (const vec of [t.vec, t.rvec]) {
+      let s = 0;
+      for (let i = 0; i < vec.length; i++) s += vec[i] * f.vec[i];
+      if (s > (best[t.label] ?? -9)) best[t.label] = s;
+    }
+  }
+  return Object.entries(best).map(([t, score]) => ({ t: +t, score })).sort((a, b) => b.score - a.score);
+}
+
+// 盤上の駒をこの画像専用の手本にする（同じ書体・同じ駒なので、持ち駒の照合に強い）
+function localTemplates(cells) {
+  return cells.filter(c => c.v && Math.abs(c.v) <= 7).map(c => {
+    const vec = c.v < 0 ? rotVec(c.f.vec) : c.f.vec;
+    return { label: Math.abs(c.v), kind: 'piece', vec, rvec: rotVec(vec), red: c.f.red, local: true };
+  });
+}
+
+// 図面: 盤の左右にある縦書きの「☗先手 桂歩三」「後手 歩三」を、文字ごとに切って読む
+function paperHands(img, quad, prof, tpls, miss) {
+  // 文字は盤の駒より小さいので、細かく（1マス96画素で）切り出す
+  const E = warpCells(img, quad, -3, -1.5, 12.5, 10.5, 2), W = E.w, H = E.h, CW = 96, CH = 104;
+  const ux = u => Math.round((u - E.u0) * CW);
+  const Vs = [];
+  for (let i = 0; i < W * H; i += 7) if (E.d[i * 4 + 3]) Vs.push(Math.max(E.d[i * 4], E.d[i * 4 + 1], E.d[i * 4 + 2]));
+  const bg = I.median(Vs) || 230;
+  // 紙の影やページの傾きに負けないよう、周りの明るさと比べて暗い画素を墨とする
+  const gray = new Float32Array(W * H);
+  for (let i = 0; i < W * H; i++) gray[i] = E.d[i * 4 + 3] ? Math.max(E.d[i * 4], E.d[i * 4 + 1], E.d[i * 4 + 2]) : bg;
+  const S = new Float64Array((W + 1) * (H + 1));
+  for (let y = 0; y < H; y++) { let row = 0; for (let x = 0; x < W; x++) { row += gray[y * W + x]; S[(y + 1) * (W + 1) + x + 1] = S[y * (W + 1) + x + 1] + row; } }
+  const R = Math.round(CW * 0.6);
+  const ink = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = y * W + x, r = E.d[i * 4], g = E.d[i * 4 + 1];
+    if (!E.d[i * 4 + 3] || r - g > 60) continue; // 画像の外・赤い線は除く
+    const xa = Math.max(0, x - R), xb = Math.min(W, x + R + 1), ya = Math.max(0, y - R), yb = Math.min(H, y + R + 1);
+    const mean = (S[yb * (W + 1) + xb] - S[ya * (W + 1) + xb] - S[yb * (W + 1) + xa] + S[ya * (W + 1) + xa]) / ((xb - xa) * (yb - ya));
+    if (gray[i] < mean * 0.72 && gray[i] < bg * 0.85) ink[i] = 1;
+  }
+  const out = [];
+  const dbg = paperHands.debug = { E, cols: [], items: [] }; // 動作確認用
+  // 右（先手側、筋の数字の列より外）と左（後手側）
+  for (const [ua, ub, near] of [[9.15, 12.5, 0], [-3, -0.2, 1]]) {
+    const xa = ux(ua), xb = ux(ub);
+    // 持ち駒の文字は盤の横にある（盤の上下の本文などは見ない）
+    const ya = Math.round((-0.6 - E.v0) * CH), yb = Math.round((9.6 - E.v0) * CH);
+    const proj = [];
+    for (let x = xa; x < xb; x++) { let k = 0; for (let y = ya; y < yb; y++) k += ink[y * W + x]; proj.push(k); }
+    // 列を探す
+    const cols = [];
+    let st = -1, gap = 0;
+    for (let i = 0; i <= proj.length; i++) {
+      const on = i < proj.length && proj[i] >= 3;
+      if (on) { if (st < 0) st = i; gap = 0; } else if (st >= 0 && ++gap > CW * 0.15) { cols.push([xa + st, xa + i - gap]); st = -1; gap = 0; }
+    }
+    if (st >= 0) cols.push([xa + st, xa + proj.length - 1]);
+    for (const [cx0, cx1] of cols) {
+      const cw = cx1 - cx0 + 1, cu = E.u0 + (cx0 + cx1) / 2 / CW;
+      dbg.cols.push([cx0, cx1, cu]);
+      if (cw < CW * 0.3 || cw > CW * 1.5) continue;
+      if (near === 0 && cu < 9.9) continue;          // 段の数字（一〜九）の列
+      // 縦方向に、墨のある行のかたまりを文字にまとめる
+      const runs = [];
+      let rs = -1;
+      for (let y = ya; y <= yb; y++) {
+        let on = false;
+        if (y < yb) for (let x = cx0; x <= cx1; x++) if (ink[y * W + x]) { on = true; break; }
+        if (on && rs < 0) rs = y; else if (!on && rs >= 0) { runs.push([rs, y - 1]); rs = -1; }
+      }
+      const glyphs = [];
+      let cur = null;
+      // 漢数字（二・三）は横画の間が空くので、細い画どうしは離れていてもまとめる
+      const thin = r => r[1] - r[0] + 1 < cw * 0.3;
+      for (const r of runs) {
+        if (cur && r[1] - cur[0] + 1 <= cw * 1.1 && (r[0] - cur[1] < cw * 0.35 || (thin(r) && cur.thin))) { cur[1] = r[1]; cur.thin = cur.thin && thin(r); }
+        else { if (cur) glyphs.push(cur); cur = [r[0], r[1]]; cur.thin = thin(r); }
+      }
+      if (cur) glyphs.push(cur);
+      const items = [];
+      for (const [gy0, gy1] of glyphs) {
+        if (gy1 - gy0 + 1 < 2) continue;
+        // 文字の横の範囲
+        let gx0 = cx1, gx1 = cx0;
+        for (let y = gy0; y <= gy1; y++) for (let x = cx0; x <= cx1; x++) if (ink[y * W + x]) { if (x < gx0) gx0 = x; if (x > gx1) gx1 = x; }
+        const gw = gx1 - gx0 + 1, gh = gy1 - gy0 + 1;
+        const crop = glyphCrop(E, gx0, gy0, gx1, gy1, 0.22, bg);
+        const f = cellFeature(crop, prof);
+        const ts = typeScores(f, tpls), top = ts[0] || { t: 0, score: 0 };
+        // 盤上にない駒（＝持ち駒になりうる駒）の中で最も似ているもの
+        const cand = ts.find(x => miss[x.t] > 0) || { t: 0, score: 0 };
+        const mask = new Uint8Array(gw * gh);
+        for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) mask[y * gw + x] = ink[(gy0 + y) * W + gx0 + x];
+        const square = gh > cw * 0.6 && gw > cw * 0.6;
+        const ok = square && cand.t && cand.score >= 0.45 && top.score - cand.score < 0.06;
+        const piece = ok ? { t: cand.t, score: cand.score, sure: cand.score >= 0.6 && cand.t === top.t } : null;
+        items.push({ y: (gy0 + gy1) / 2, piece, num: piece ? null : numeralOf(mask, gw, gh), score: cand.score });
+        dbg.items.push({ box: [gx0, gy0, gx1, gy1], v: top.t, cand: cand.t, score: +cand.score.toFixed(2), piece: !!piece, num: items[items.length - 1].num });
+      }
+      // 図面では、盤の右が先手（上から下へ読む）、左が後手（文字が逆さで、下から上へ読む）
+      if (!items.some(it => it.piece)) continue;
+      const side = near;
+      const seq = items.sort((a, b) => side === 0 ? a.y - b.y : b.y - a.y);
+      for (let k = 0; k < seq.length; k++) {
+        const it = seq[k];
+        if (!it.piece) continue;
+        let n = 1, nk = k + 1, numKnown = true;
+        if (nk < seq.length && !seq[nk].piece) {
+          const a = seq[nk].num;
+          if (a == null) numKnown = false;
+          else if (a === 10) { n = 10; if (nk + 1 < seq.length && seq[nk + 1].num && seq[nk + 1].num < 10) n += seq[nk + 1].num; }
+          else n = a;
+        }
+        out.push({ side, t: it.piece.t, n, sure: it.piece.sure && numKnown, numKnown });
+      }
+    }
+  }
+  return out;
+}
+
+// 写真: 盤の外に置かれた実物の駒（白っぽく、色の薄いかたまり）を探す
+function photoHands(img, quad, prof, tpls, miss) {
+  const E = warpCells(img, quad, -3, -3, 12, 12), W = E.w, H = E.h;
+  const hv = I.hsv(E);
+  const pale = new Uint8Array(W * H);
+  for (let i = 0; i < W * H; i++) {
+    if (!E.d[i * 4 + 3]) continue;
+    const u = E.u0 + (i % W + 0.5) / CW, v = E.v0 + (Math.floor(i / W) + 0.5) / CH;
+    if (u > -0.15 && u < 9.15 && v > -0.15 && v < 9.15) continue; // 盤の中
+    if (hv.V[i] > 140 && hv.S[i] < 95) pale[i] = 1;
+  }
+  const m2 = I.open(pale, W, H, 2);
+  const comps = I.components(m2, W, H, Math.round(CW * CH * 0.2));
+  const out = [];
+  for (const c of comps) {
+    const ar = c.h / c.w, area = c.w * c.h / (CW * CH);
+    if (ar < 0.8 || ar > 1.8 || area < 0.3 || area > 1.8 || c.area / (c.w * c.h) < 0.45) continue;
+    // 駒の外（机など）は駒の地の色で塗りつぶしてから、盤上と同じ特徴で読む
+    const cr = I.crop(E, c.x, c.y, c.x + c.w, c.y + c.h);
+    const fill = [];
+    for (let y = 0; y < c.h; y++) for (let x = 0; x < c.w; x++) if (m2[(c.y + y) * W + c.x + x]) fill.push(y * c.w + x);
+    const pc = [0, 1, 2].map(ch => I.median(fill.filter((_, k) => k % 5 === 0).map(i => cr.d[i * 4 + ch])));
+    for (let y = 0; y < c.h; y++) {
+      let a = -1, b = -1;
+      for (let x = 0; x < c.w; x++) if (m2[(c.y + y) * W + c.x + x]) { if (a < 0) a = x; b = x; }
+      for (let x = 0; x < c.w; x++) if (a < 0 || x < a || x > b) { const o = (y * c.w + x) * 4; cr.d[o] = pc[0]; cr.d[o + 1] = pc[1]; cr.d[o + 2] = pc[2]; }
+    }
+    const f = cellFeature(cr, prof);
+    const m = matchCell(f, tpls.filter(t => t.label <= 7 && miss[t.label] > 0), 0, true);
+    if (!m.v || Math.abs(m.v) > 7 || m.score < 0.4) continue;
+    const cu = E.u0 + (c.x + c.w / 2) / CW, cv = E.v0 + (c.y + c.h / 2) / CH;
+    const near = cv > 9 || (cu > 9 && cv > 4.5) ? 0 : cv < 0 || (cu < 0 && cv < 4.5) ? 1 : null;
+    let side = m.v > 0 ? 0 : 1;
+    if (!m.sure && near != null) side = near;
+    out.push({ side, t: Math.abs(m.v), n: 1, sure: m.sure && (near == null || near === side), numKnown: true });
+  }
+  return out;
+}
+
+// 見つけた持ち駒を、盤上にない駒の数と突き合わせて pos.hands に入れる
+function applyOutsideHands(pos, found, unsure, fillRest) {
+  const miss = missingPieces(pos.board);
+  let got = 0;
+  const put = (h, n) => {
+    n = Math.min(n, miss[h.t]);
+    if (n <= 0) return;
+    pos.hands[h.side][h.t] += n; miss[h.t] -= n; got++;
+    if (!h.sure || n !== h.n) unsure.push(`hand:${h.side}:${h.t}`);
+  };
+  // 枚数が読めたものを先に入れ、読めなかったもの（四・五…など）には残りの枚数を回す
+  for (const h of found) if (h.numKnown) put(h, h.n);
+  for (const h of found) {
+    if (h.numKnown) continue;
+    const others = found.filter(o => o !== h && o.t === h.t && !o.numKnown).length;
+    put(h, others ? 1 : miss[h.t]);
+  }
+  if (!got) return false;
+  // 片方の持ち駒が見つからなかったときは、残りの駒をそちらの持ち駒とみなす（実戦の図面・詰将棋の「残り全部」）
+  const has = [0, 1].map(s => pos.hands[s].some(x => x > 0));
+  const rest = Object.values(miss).reduce((a, b) => a + b, 0);
+  if (fillRest && has[0] !== has[1] && rest <= 3) {
+    const s = has[0] ? 1 : 0;
+    for (let t = 1; t <= 7; t++) if (miss[t]) { pos.hands[s][t] += miss[t]; miss[t] = 0; unsure.push(`hand:${s}:${t}`); }
+  }
+  return true;
+}
+
 // ------------------------------------------------------------------ 本体
 
 // 返り値: {quad, found, board: Int8Array(81), hands: [[...9],[...9]], sure: bool[81], unsure: [文字列], problems: [文字列], sfen, handsAuto}
@@ -679,12 +936,14 @@ async function readAs(blob, profileId, opts) {
   const pos = new Position();
   const sure = new Array(81).fill(true), unsure = [];
   const bc = prof.occupy ? boardColor(rb) : null;
+  const boardCells = [];
   for (let r = 0; r < 9; r++) for (let c = 0; c < 9; c++) {
     const cell = cellImage(rb, c, r, prof.inset);
     const f = cellFeature(cell, prof);
     const occ = bc ? (occupancy(cell, bc) >= prof.occupy || f.ink >= 0.03) && f.ink >= prof.inkEmpty : null;
     const m = matchCell(f, tpls, prof.inkEmpty, occ);
     const i = r * 9 + c;
+    if (m.v && m.sure) boardCells.push({ v: m.v, f });
     if (m.v == null) { pos.board[i] = 0; sure[i] = false; unsure.push(`sq:${i}`); continue; }
     // 空きと判定したが少し墨がある（薄い印刷の駒かもしれない）マスは確認してもらう
     if (m.v === 0 && !bc && f.ink >= prof.inkEmpty * 0.3) { pos.board[i] = 0; sure[i] = false; unsure.push(`sq:${i}`); continue; }
@@ -715,6 +974,16 @@ async function readAs(blob, profileId, opts) {
       if (!m.sure || !dsure || looks !== b.side) unsure.push(`hand:${b.side}:${t}`);
     }
   }
+  // 図面・写真: 盤の外に写っている持ち駒を探す
+  let outside = [];
+  if (prof.hands === 'manual' && g.found && !opts.noOutsideHands) {
+    try {
+      const miss = missingPieces(pos.board);
+      const all = localTemplates(boardCells).concat(tpls);
+      outside = prof.method === 'photo' ? photoHands(img, g.quad, prof, all, miss) : paperHands(img, g.quad, prof, all, miss);
+      if (applyOutsideHands(pos, outside, unsure, prof.method === 'paper')) handsAuto = true;
+    } catch (e) { console.warn('持ち駒の読み取りに失敗', e); }
+  }
   const problems = checkCounts(pos, unsure, handsAuto);
   // 手番
   let turn = 0, turnKnown = false, turnHow = '', lastSq = -1;
@@ -731,7 +1000,7 @@ async function readAs(blob, profileId, opts) {
   pos.turn = turn;
   return {
     quad: g.quad, found: g.found, img, board: Array.from(pos.board), hands: [Array.from(pos.hands[0]), Array.from(pos.hands[1])],
-    sure, unsure: [...new Set(unsure)], problems, sfen: pos.toSFEN(), handsAuto, handBoxes, turnKnown, turnHow, lastSq, lastInfo: lastMoveSquare.info, profile: profileId,
+    sure, unsure: [...new Set(unsure)], problems, sfen: pos.toSFEN(), handsAuto, handBoxes, turnKnown, turnHow, lastSq, lastInfo: lastMoveSquare.info, profile: profileId, outsideHands: outside,
   };
 }
 

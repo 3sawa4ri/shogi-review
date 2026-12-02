@@ -107,6 +107,7 @@ export async function renderEditor(root, id) {
     const b = e.target.closest('[data-h]'); if (!b) return;
     const [side, t, d] = b.dataset.h.split(':').map(Number);
     pos.hands[side][t] = Math.max(0, Math.min(TOTAL[t], pos.hands[side][t] + d));
+    const k = unsureHand.indexOf(`hand:${side}:${t}`); if (k >= 0) unsureHand.splice(k, 1); // 触ったところは確認済み
     refresh();
   });
 
@@ -122,14 +123,25 @@ export async function renderEditor(root, id) {
       : '<span style="color:var(--shu);font-weight:700">この画像からは手番が分かりません。どちらの手番か選んでください</span>';
     $('#sfen').value = pos.toSFEN();
     const errs = pos.validate();
-    const probs = (p && p.readInfo && p.readInfo.problems) || [];
+    // 駒数の確認は、読み取り時の結果ではなく今の盤面で毎回計算する（直したところはすぐ消える）
+    const probs = [];
+    if (p && p.readInfo && p.readInfo.handsAuto) {
+      const cnt = {};
+      for (const v of pos.board) if (v) { const t = base(Math.abs(v)); cnt[t] = (cnt[t] || 0) + 1; }
+      const short = [];
+      for (let t = 1; t <= 7; t++) {
+        const n = (cnt[t] || 0) + pos.hands[0][t] + pos.hands[1][t];
+        if (n < TOTAL[t]) short.push(`${KANJI[t]}${TOTAL[t] - n}`);
+      }
+      if (short.length) probs.push(`足りない駒があります（${short.join('・')}枚）。盤上の駒か持ち駒を確かめてください。詰将棋で後手の持ち駒が「残り全部」なら「詰将棋の形に補う」を押してください`);
+    }
     const notes = [];
     if (p && p.readInfo && !p.readInfo.found) notes.push('<div class="alert">盤を自動で見つけられませんでした。四隅を合わせて読み直してください。</div>');
     if (p && p.status === 'error' && p.error) notes.push(`<div class="alert err">${esc(p.error)}</div>`);
     if (view.unsure.size > 30) notes.push(`<div class="alert err">読み違いがとても多いようです。上の「画像の種類」が合っているか確かめて、違っていれば選び直してください（選ぶと読み直します）。今の種類: ${esc((PROFILES[p && p.profile] || {}).name || '')}</div>`);
     if (view.unsure.size || unsureHand.length) notes.push(`<div class="alert">自信のないところが${view.unsure.size + unsureHand.length}か所あります（点線・要確認）。確かめてから確定してください。</div>`);
     for (const e of errs) notes.push(`<div class="alert err">${esc(e)}</div>`);
-    if (!errs.length) for (const e of probs) notes.push(`<div class="alert">${esc(e)}（読み取り時）</div>`);
+    if (!errs.length) for (const e of probs) notes.push(`<div class="alert">${esc(e)}</div>`);
     if (p && p.readInfo && !p.readInfo.handsAuto && !manual) notes.push('<div class="alert">この種類の画像では持ち駒を自動で読めません。持ち駒を入力してください。</div>');
     $('#alerts').innerHTML = notes.join('');
     $('#ok').disabled = errs.length > 0 || !turnChosen;

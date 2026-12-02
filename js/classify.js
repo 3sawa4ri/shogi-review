@@ -33,7 +33,7 @@ export const DEFAULTS = {
 
 let worker = null, seq = 0;
 const pending = new Map();
-function solveInWorker(sfen, maxPly, timeLimitSec) {
+export function solveInWorker(sfen, maxPly, timeLimitSec, extra = {}) {
   if (!worker) {
     worker = new Worker(new URL('./tsume-worker.js', import.meta.url), { type: 'module' });
     worker.onmessage = e => {
@@ -46,7 +46,7 @@ function solveInWorker(sfen, maxPly, timeLimitSec) {
   const id = ++seq;
   return new Promise((res, rej) => {
     pending.set(id, { res, rej });
-    worker.postMessage({ id, sfen, maxPly, timeLimitSec });
+    worker.postMessage({ id, sfen, maxPly, timeLimitSec, ...extra });
   });
 }
 

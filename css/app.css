@@ -107,7 +107,7 @@ dl.meta{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;margi
 dl.meta dt{color:var(--sub)}dl.meta dd{margin:0}
 
 /* 取り込み・編集 */
-.imgbox{position:relative;width:100%;max-width:480px;margin:0 auto;touch-action:none;user-select:none}
+.imgbox{position:relative;width:100%;max-width:480px;margin:0 auto;touch-action:pan-x pan-y pinch-zoom;user-select:none;-webkit-user-select:none}
 .imgbox canvas{width:100%;height:auto;display:block;border-radius:8px;background:var(--soft)}
 .handle{position:absolute;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;border:3px solid var(--shu);background:rgba(255,255,255,.35);touch-action:none}
 .hed{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:6px;margin:4px 0 10px}
@@ -124,3 +124,6 @@ dl.meta dt{color:var(--sub)}dl.meta dd{margin:0}
 .cols{display:grid;grid-template-columns:minmax(0,480px) minmax(0,1fr);gap:clamp(16px,3vw,36px);align-items:start}
 @media(max-width:760px){.cols{grid-template-columns:minmax(0,1fr)}}
 @media(prefers-reduced-motion:reduce){.stage,.prog i,.toast{transition:none}}
+
+.card{background:#fff;border:1px solid var(--line,#ddd);border-radius:12px;padding:12px;margin:10px 0}
+.card.install{border-color:var(--shu);background:#fff7f5}

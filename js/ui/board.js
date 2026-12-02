@@ -74,9 +74,12 @@ export class BoardView {
   }
 
   showOverlay(html, bind) {
-    this.ov.firstElementChild.innerHTML = html;
+    // 中身の要素ごと作り直す（前回の bind で付けた処理が残って積み重ならないように）
+    const old = this.ov.firstElementChild, box = old.cloneNode(false);
+    old.replaceWith(box);
+    box.innerHTML = html;
     this.ov.classList.add('on');
-    bind && bind(this.ov.firstElementChild);
+    bind && bind(box);
   }
 
   hideOverlay() { this.ov.classList.remove('on'); }

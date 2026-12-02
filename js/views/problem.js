@@ -2,7 +2,8 @@
 import { store, updatePosition } from '../store.js';
 import { Position, toUSI } from '../shogi.js';
 import { BoardView, MoveInput } from '../ui/board.js';
-import { CATEGORIES, evalLabel } from '../classify.js';
+import { CATEGORIES, evalLabel, solveInWorker } from '../classify.js';
+import { engine } from '../engine.js';
 import { next as srsNext, dueLabel } from '../srs.js';
 import { reanalyze } from '../pipeline.js';
 import { esc, catBadge, toast, copyText, imageURL, allTags, goto, ls } from '../util.js';
@@ -35,7 +36,7 @@ export async function renderProblem(root, id, { review = null } = {}) {
   const say = (t, kind) => { const m = $('#msg'); m.textContent = t; m.className = 'msg' + (kind ? ' ' + kind : ''); view.feedback(kind); };
 
   function start() {
-    clearInterval(timer); timer = null;
+    clearInterval(timer); timer = null; replyTicket++;
     pos = Position.fromSFEN(p.sfen);
     view.last = -1; view.sel = null;
     view.set(pos);
@@ -65,21 +66,32 @@ export async function renderProblem(root, id, { review = null } = {}) {
     view.set(pos);
   }
 
-  function submit(m) {
+  async function submit(m) {
     if (done || busy) return;
     const usi = toUSI(m);
     const a = p.answer || {};
     if (a.type === 'tree' && node) {
-      const hit = node.find(x => x.m === usi);
-      if (!hit) { finish(false); return; }
-      apply(m);
-      if (!hit.d.length) { node = null; finish(true); return; }
+      let hit = node.find(x => x.m === usi), alt = false;
+      if (!hit) {
+        // 解答の木にない手: 王手で、まだ詰ませられるなら別の詰み手順として正解にする
+        const before = pos;
+        apply(m);
+        if (!pos.isCheck()) { wrongMove(); return; }
+        busy = true; say('この手でも詰むか確かめています…');
+        const rest = node[0] ? (node[0].d.length ? node[0].d[0].n + 1 : 1) : 1;
+        let r = null;
+        try { r = await solveInWorker(pos.toSFEN(), Math.min(17, Math.max(rest + 6, 9)), 8, { mode: 'defense', prevTo: m.to }); } catch (e) { r = null; }
+        busy = false;
+        if (!r || r.timeout || r.error) { wrongMove(r && r.timeout ? '（詰むかどうか時間内に確かめられませんでした）' : ''); return; }
+        hit = { m: usi, j: before.moveJa(m), d: r.d }; alt = true;
+      } else apply(m);
+      if (!hit.d.length) { node = null; finish(true, alt); return; }
       const d = mode === 'random' ? hit.d[Math.floor(Math.random() * hit.d.length)] : hit.d[0];
-      busy = true; say('…');
+      busy = true; say(alt ? '別の詰み手順です。これでも詰みます！' : '…', alt ? 'good' : '');
       setTimeout(() => {
         apply(pos.findMove(d.m)); node = d.a; busy = false;
-        say(d === hit.d[0] ? `${d.j}。続けてください` : `変化 ${d.j}。続けてください`);
-      }, 450);
+        say(`${alt ? '（別の詰み手順）' : ''}${d === hit.d[0] ? '' : '変化 '}${d.j}。続けてください`);
+      }, alt ? 900 : 450);
       return;
     }
     if (a.type === 'candidates') {
@@ -99,8 +111,8 @@ export async function renderProblem(root, id, { review = null } = {}) {
     }
     // line（必至・逃れ・次の一手・分類なし）: 最初の1手で判定し、続きを見せる
     const acc = a.accepted || [];
-    if (!acc.includes(usi)) { finish(false); return; }
     apply(m);
+    if (!acc.includes(usi)) { wrongMove(); return; }
     finish(true);
     if (a.pv && a.pv[0] === usi) playPV(a.pv.slice(1), 1);
   }
@@ -117,9 +129,34 @@ export async function renderProblem(root, id, { review = null } = {}) {
     void startAt;
   }
 
-  function finish(ok) {
+  // 不正解の手を指したあと、つようら王に約2秒読ませて相手の応手を盤に指し、どうまずいのかを見せる
+  let replyTicket = 0;
+  async function wrongMove(extra = '') {
+    finish(false);
+    const ticket = ++replyTicket, after = pos;
+    if (!after.legalMoves().length) { say(`その手は正解ではありません${extra}`, 'bad'); return; }
+    if (!engine.supported()) return;
+    say(`その手は正解ではありません${extra}。つようら王が応手を考えています…`, 'bad');
+    let lines = [];
+    try { lines = await engine.analyze(after.toSFEN(), { multipv: 1, movetimeMs: 2000 }); } catch (e) { lines = []; }
+    if (ticket !== replyTicket || pos !== after) return; // やり直したなど
+    const l = lines[0];
+    const m = l && after.findMove(l.move);
+    if (!m) { say(`その手は正解ではありません${extra}`, 'bad'); return; }
+    const ja = after.moveJa(m, view.last);
+    apply(m);
+    const me = after.turn === 0 ? '☖後手' : '☗先手'; // 不正解の手を指した側
+    let why;
+    if (l.mate != null && l.mate > 0) why = `${me}の玉が${l.mate === 1 ? 'この手で' : `${l.mate}手で`}詰まされます`;
+    else if (l.mate != null && l.mate < 0) why = `この先は${-l.mate}手で詰みますが、正解の手順より遠回りです`;
+    else why = `${me}から見た評価値 ${-(l.cp || 0) > 0 ? '+' : ''}${-(l.cp || 0)}`;
+    const pv = after.pvJa(l.pv, 7).slice(1).join(' ');
+    say(`その手は正解ではありません${extra}。つようら王の応手は ${ja}。${why}${pv ? `（読み筋: ${pv}）` : ''}`, 'bad');
+  }
+
+  function finish(ok, alt = false) {
     done = true;
-    if (ok) say(practice ? '変化も正解！' : recorded ? '正解！（記録は最初の挑戦のみ）' : '正解！', 'good');
+    if (ok) say(alt ? '正解！（解答とは別の詰み手順です）' : practice ? '変化も正解！' : recorded ? '正解！（記録は最初の挑戦のみ）' : '正解！', 'good');
     else say('その手は正解ではありません', 'bad');
     if (!recorded && !practice) record(ok);
     showAnswer(false);

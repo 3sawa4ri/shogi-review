@@ -10,6 +10,27 @@ import { renderEditor } from './views/editor.js';
 import { esc, catBadge, toast, imageURL, allTags, goto, ls } from './util.js';
 
 const main = document.getElementById('main');
+
+// ------------------------------------------------------------ アプリとしてインストール
+// Chrome はインストールできる状態になると beforeinstallprompt を出す。これを取っておき、ホームのボタンから出す
+let installPrompt = null;
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches || navigator.standalone === true;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; if ((location.hash || '#home').startsWith('#home')) route(); });
+addEventListener('appinstalled', () => { installPrompt = null; toast('ホーム画面にアプリを追加しました'); if ((location.hash || '#home').startsWith('#home')) route(); });
+function installHTML() {
+  if (isStandalone() || ls.get('installHidden')) return '';
+  return `<div class="card install"><strong>📲 スマホのアプリとして使う</strong>
+    <p class="sub">ホーム画面のアイコンから、ブラウザの枠なしで開けるようになります。ほかのアプリの「シェアする」からこのアプリを選べるのも、インストールしたあとです。</p>
+    ${installPrompt ? '<div class="btns"><button class="b pri" id="install">アプリとしてインストール</button></div>'
+      : '<p class="sub">Chrome の右上の「︙」から「アプリをインストール」（または「ホーム画面に追加」→「インストール」）を選んでください。</p>'}
+    <div class="btns"><button class="b small" id="installHide">表示しない</button></div></div>`;
+}
+function bindInstall() {
+  const b = main.querySelector('#install');
+  if (b) b.addEventListener('click', async () => { const pr = installPrompt; installPrompt = null; await pr.prompt(); await pr.userChoice; route(); });
+  const h = main.querySelector('#installHide');
+  if (h) h.addEventListener('click', () => { ls.set('installHidden', 1); route(); });
+}
 let cleanup = null;
 const STATUS_JA = { reading: '読み取り中', review: '確認待ち', queued: '解析待ち', analyzing: '解析中', ready: '分類済み', error: 'エラー' };
 
@@ -55,6 +76,7 @@ async function renderHome() {
   for (const p of ready) for (const t of p.tags || []) tags.set(t, (tags.get(t) || 0) + 1);
   main.innerHTML = `<div class="wrap">
     <header class="top"><img src="icons/icon-192.png" alt=""><h1>局面復習帳</h1></header>
+    ${installHTML()}
     <p class="sub" id="eng">${engineLine()}</p>
     <a class="big" href="#review"><span>今日の復習<br><span style="font-size:14px;opacity:.8">間隔をあけて出し直す問題</span></span><strong>${due.length}</strong></a>
     ${pending ? `<p class="sub"><a href="#inbox">取り込み中・確認待ちが${pending}件あります</a></p>` : ''}
@@ -66,6 +88,7 @@ async function renderHome() {
     ${tags.size ? `<h2>タグごと</h2><div class="chips">${[...tags.entries()].sort((a, b) => b[1] - a[1]).map(([t, n]) => `<a class="chip" href="#review?t=${encodeURIComponent(t)}">${esc(t)} <span class="sub">${n}</span></a>`).join('')}</div>` : ''}
     ${!all.length ? `<h2>はじめに</h2><p>将棋クエストなどの画面で「シェアする」からこのアプリを選ぶか、「取り込み」から画像を選ぶと、局面を読み取って自動で分類します。</p>` : ''}
   </div>`;
+  bindInstall();
 }
 
 function engineLine() {

@@ -22,7 +22,7 @@ export const PROFILES = {
   auto: { name: '自動で判別', auto: true },
   quest: { name: '将棋クエスト', method: 'wood', hands: 'auto', digit: 'red', turn: 'bottom', inkEmpty: 0.035, inset: 0.06, frame: 0.05 },
   wars: { name: '将棋ウォーズ', method: 'wood', hands: 'auto', digit: 'yellow', digitAt: 'right', turn: 'lastmove', inkEmpty: 0.035, inset: 0.06, frame: 0.4 },
-  kiou: { name: '棋桜', method: 'wood', hands: 'auto', digit: 'red', turn: 'ask', inkEmpty: 0.035, inset: 0.06 },
+  kiou: { name: '棋桜', method: 'wood', hands: 'auto', digit: 'red', turn: 'lastmove', inkEmpty: 0.035, inset: 0.06 },
   book: { name: '書籍・図面', method: 'paper', hands: 'manual', digit: 'red', turn: 'ask', inkEmpty: 0.02, inset: 0.12, align: true, feat: 'mix', inkRel: 0.7 },
   photo: { name: '実物の盤の写真', method: 'photo', hands: 'manual', digit: 'red', turn: 'ask', inkEmpty: 0.004, inset: 0.1, align: true, occupy: 0.3, feat: 'hog' },
   other: { name: 'その他の画面', method: 'wood', hands: 'auto', digit: 'red', turn: 'ask', inkEmpty: 0.035, inset: 0.06 },
@@ -615,7 +615,7 @@ function matchDigit(f, tpls) {
 }
 
 // 最後に動いた駒のマス（色が変わっている）を探す。返り値: マス番号 または -1
-export function lastMoveSquare(rb) {
+export function lastMoveSquare(rb, board = null) {
   const vals = [];
   for (let r = 0; r < 9; r++) for (let c = 0; c < 9; c++) {
     const xs = [], x0 = c * CW, y0 = r * CH;
@@ -639,7 +639,14 @@ export function lastMoveSquare(rb) {
   });
   const sorted = [...score].sort((a, b) => b - a);
   lastMoveSquare.info = { top: sorted[0], second: sorted[1] };
-  if (sorted[0] < 20 || sorted[0] - sorted[1] < 10) return -1;
+  if (sorted[0] < 20) return -1;
+  // 移動元と移動先の両方が強調される画面もある。強調されたマスのうち駒があるのが1つだけなら、それが移動先
+  if (board) {
+    const hot = score.map((v, i) => [v, i]).filter(([v]) => v >= Math.max(20, sorted[0] * 0.5));
+    const withPiece = hot.filter(([, i]) => board[i]);
+    if (hot.length <= 3 && withPiece.length === 1) return withPiece[0][1];
+  }
+  if (sorted[0] - sorted[1] < 10) return -1;
   return score.indexOf(sorted[0]);
 }
 
@@ -653,7 +660,7 @@ export async function read(blob, profileId = 'quest', opts = {}) {
     const img = opts.img || await I.loadImage(blob);
     let best = null;
     for (const id of AUTO_CANDIDATES) {
-      const r = await readAs(blob, id, { ...opts, img });
+      const r = await readAs(blob, id, { ...opts, img, autoTurn: true });
       const score = r.unsure.length + 3 * r.problems.length + (r.found ? 0 : 60);
       if (!best || score < best.score) best = { r, score };
     }
@@ -712,10 +719,14 @@ async function readAs(blob, profileId, opts) {
   // 手番
   let turn = 0, turnKnown = false, turnHow = '', lastSq = -1;
   if (opts.turn != null) { turn = opts.turn; turnKnown = true; turnHow = '指定'; }
-  else if (prof.turn === 'bottom') { turn = 0; turnKnown = true; turnHow = '下側の手番'; }
-  else if (prof.turn === 'lastmove') {
-    lastSq = lastMoveSquare(rb);
-    if (lastSq >= 0 && pos.board[lastSq]) { turn = pos.board[lastSq] > 0 ? 1 : 0; turnKnown = true; turnHow = '最後に動いた駒から判定'; }
+  else {
+    // 最後に動いた駒のマスが色で強調されていれば（ウォーズ・棋桜など）、その駒の持ち主の反対側が手番
+    // 自動判別のときは、画面系の画像なら種類に関係なく強調マスを探す
+    if (prof.turn === 'lastmove' || (opts.autoTurn && prof.method === 'wood')) {
+      lastSq = lastMoveSquare(rb, pos.board);
+      if (lastSq >= 0 && pos.board[lastSq]) { turn = pos.board[lastSq] > 0 ? 1 : 0; turnKnown = true; turnHow = '最後に動いた駒（色の付いたマス）から判定'; }
+    }
+    if (!turnKnown && prof.turn === 'bottom') { turn = 0; turnKnown = true; turnHow = '下側の手番'; }
   }
   pos.turn = turn;
   return {

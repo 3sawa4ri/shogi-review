@@ -31,6 +31,25 @@ export function solve(sfen, maxPly = 15, timeLimitSec = 20) {
   }
 }
 
+// 王手をかけたあと（玉方の手番）の局面で、まだ詰ませられるかを調べる（別の詰み手順の判定用）
+// 返り値: {len: 攻め方が指した手を含まない残り手数, d: 玉方ノードの配列（先頭が本手順）} / null / {timeout:true}
+export function solveDefense(sfen, maxPly = 15, timeLimitSec = 8, prevTo = -1) {
+  const ctx = { memo: new Map(), deadline: Date.now() + timeLimitSec * 1000, nodes: 0 };
+  let pos;
+  try { pos = Position.fromSFEN(sfen); } catch (e) { return { error: e.message }; }
+  if (!pos.isCheck()) return null;
+  try {
+    for (let k = 0; k <= maxPly; k += 2) {
+      if (!dfn(ctx, pos, k)) continue;
+      return { len: k, d: buildDef(ctx, pos, k, prevTo) };
+    }
+    return null;
+  } catch (e) {
+    if (e instanceof Timeout) return { timeout: true };
+    throw e;
+  }
+}
+
 function tick(ctx) {
   if ((++ctx.nodes & 1023) === 0 && Date.now() > ctx.deadline) throw new Timeout();
 }

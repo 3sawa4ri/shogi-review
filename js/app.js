@@ -7,6 +7,8 @@ import { engine } from './engine.js';
 import { isDue, dueLabel } from './srs.js';
 import { renderProblem } from './views/problem.js';
 import { renderEditor } from './views/editor.js';
+import { renderMind, quoteHTML } from './views/mind.js';
+import { loadQuotes, saveQuotes, todayQuote } from './mind.js';
 import { esc, catBadge, toast, imageURL, allTags, goto, ls } from './util.js';
 
 const main = document.getElementById('main');
@@ -41,7 +43,7 @@ async function route() {
   const [path, qs] = h.split('?');
   const q = new URLSearchParams(qs || '');
   const [name, arg] = path.split('/');
-  document.querySelectorAll('nav.tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === ({ edit: 'inbox', new: 'inbox', p: 'list' }[name] || name)));
+  document.querySelectorAll('nav.tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === ({ edit: 'inbox', new: 'inbox', p: 'list', mind: 'home' }[name] || name)));
   window.scrollTo(0, 0);
   try {
     if (name === 'inbox') await renderInbox();
@@ -51,6 +53,7 @@ async function route() {
     else if (name === 'p') cleanup = await renderProblem(main, arg);
     else if (name === 'review') await renderReview(q);
     else if (name === 'settings') await renderSettings();
+    else if (name === 'mind') await renderMind(main, arg, q);
     else await renderHome();
   } catch (e) {
     console.error(e);
@@ -74,11 +77,13 @@ async function renderHome() {
   const pending = all.filter(p => p.status !== 'ready').length;
   const tags = new Map();
   for (const p of ready) for (const t of p.tags || []) tags.set(t, (tags.get(t) || 0) + 1);
+  const tq = todayQuote(await loadQuotes());
   main.innerHTML = `<div class="wrap">
     <header class="top"><img src="icons/icon-192.png" alt=""><h1>局面復習帳</h1></header>
     ${installHTML()}
     <p class="sub" id="eng">${engineLine()}</p>
     <a class="big" href="#review"><span>今日の復習<br><span style="font-size:14px;opacity:.8">間隔をあけて出し直す問題</span></span><strong>${due.length}</strong></a>
+    <a class="today" href="#mind"><span class="sub">今日の一言</span>${tq ? quoteHTML(tq) : '<span class="sub">心に残った言葉を集めておくと、ここに1日1つ出ます。</span>'}<span class="sub more">心構えを開く ›</span></a>
     ${pending ? `<p class="sub"><a href="#inbox">取り込み中・確認待ちが${pending}件あります</a></p>` : ''}
     <h2>分類ごと</h2>
     <div class="tiles">${CATEGORIES.map(c => {
@@ -277,7 +282,7 @@ async function renderSettings() {
 }
 
 async function exportData(withImages) {
-  const data = { app: 'shogi-lab', version: 1, exportedAt: Date.now(), positions: await store.all('positions'), templates: await store.all('templates'), settings: await getSettings(), images: [] };
+  const data = { app: 'shogi-lab', version: 1, exportedAt: Date.now(), positions: await store.all('positions'), templates: await store.all('templates'), settings: await getSettings(), quotes: await loadQuotes(), images: [] };
   if (withImages) for (const im of await store.all('images')) data.images.push({ id: im.id, name: im.name, type: im.blob.type, data: await blobToB64(im.blob) });
   const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
   const a = document.createElement('a'), d = new Date();
@@ -296,6 +301,12 @@ async function importData(file) {
     for (const t of d.templates || []) await store.put('templates', t);
     for (const im of d.images || []) await store.put('images', { id: im.id, name: im.name, blob: b64ToBlob(im.data, im.type), addedAt: Date.now() });
     if (d.settings) await saveSettings(d.settings);
+    if (Array.isArray(d.quotes)) {
+      // 心構えの言葉は id ごとに上書きし、端末にだけある言葉は残す
+      const byId = new Map((await loadQuotes()).map(x => [x.id, x]));
+      for (const x of d.quotes) if (x && x.id) byId.set(x.id, x);
+      await saveQuotes([...byId.values()]);
+    }
     clearCache();
     toast(`${(d.positions || []).length}件を読み込みました`);
     goto('#home');

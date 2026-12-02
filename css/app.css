@@ -127,3 +127,13 @@ dl.meta dt{color:var(--sub)}dl.meta dd{margin:0}
 
 .card{background:#fff;border:1px solid var(--line,#ddd);border-radius:12px;padding:12px;margin:10px 0}
 .card.install{border-color:var(--shu);background:#fff7f5}
+
+/* 心構え（名言） */
+.quote{margin:12px 0 0;padding:10px 14px;border-left:3px solid var(--wood2);background:var(--soft);border-radius:0 8px 8px 0}
+.quote blockquote{margin:0;font:700 17px/1.7 var(--mincho);white-space:pre-wrap}
+.quote figcaption{margin-top:4px;font-size:13px;color:var(--sub);text-align:right}
+.quote.small{margin:0;padding:6px 10px}.quote.small blockquote{font-size:15px}
+.qrow{display:flex;gap:8px;align-items:center;margin:6px 0}.qrow .quote{flex:1}
+a.today{display:block;margin:12px 0 4px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);text-decoration:none}
+a.today .quote{margin:6px 0}
+a.today .more{display:block;text-align:right}

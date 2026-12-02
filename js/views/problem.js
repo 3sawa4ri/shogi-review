@@ -7,6 +7,8 @@ import { engine } from '../engine.js';
 import { VISION, VISION_MS, VISION_MAX_MOVES, visionAnswer, pickReply, judge, evText } from '../vision.js';
 import { next as srsNext, dueLabel } from '../srs.js';
 import { reanalyze } from '../pipeline.js';
+import { loadQuotes, pickFor, linkQuote } from '../mind.js';
+import { quoteHTML } from './mind.js';
 import { esc, catBadge, toast, copyText, imageURL, allTags, goto, ls } from '../util.js';
 
 export async function renderProblem(root, id, { review = null } = {}) {
@@ -25,6 +27,7 @@ export async function renderProblem(root, id, { review = null } = {}) {
         </div>
         <div class="mode hidden" id="modeBox"><span>玉方の応手</span><button class="b small" data-mode="main">本手順</button><button class="b small" data-mode="random">変化もランダムに</button></div>
         <div class="ans hidden" id="ans"></div>
+        <div id="quote"></div>
       </section>
       <section id="side"></section>
     </div></div>`;
@@ -44,6 +47,7 @@ export async function renderProblem(root, id, { review = null } = {}) {
     node = p.answer && p.answer.type === 'tree' ? p.answer.tree : null;
     practice = false; done = false; busy = false; vis = null;
     $('#ans').classList.add('hidden');
+    $('#quote').innerHTML = '';
     $('#modeBox').classList.toggle('hidden', !node);
     renderMode();
     if (p.status !== 'ready') {
@@ -219,6 +223,13 @@ export async function renderProblem(root, id, { review = null } = {}) {
     recorded = true;
     p = await updatePosition(p.id, srsNext(p, ok));
     renderSide();
+    showQuote();
+  }
+
+  // 解いた直後の一言（この局面 → タグ → 分類 → 全体の順で近い言葉）
+  async function showQuote() {
+    const q = pickFor(p, await loadQuotes());
+    $('#quote').innerHTML = q ? quoteHTML(q) : '';
   }
 
   function showAnswer(play) {
@@ -279,6 +290,8 @@ export async function renderProblem(root, id, { review = null } = {}) {
     const lines = (p.analysis && p.analysis.lines) || [];
     const thr = p.analysis && p.analysis.threat;
     const tags = await allTags();
+    const quotes = await loadQuotes();
+    const mine = quotes.filter(q => (q.pids || []).includes(p.id)), others = quotes.filter(q => !(q.pids || []).includes(p.id));
     side.innerHTML = `
       <div class="btns" style="margin-bottom:8px">${catBadge(p.category)}<select id="cat" aria-label="分類を変える">${CATEGORIES.map(c => `<option${c === p.category ? ' selected' : ''}>${c}</option>`).join('')}</select>${p.manualCategory ? '<span class="sub">手動で変更</span>' : ''}</div>
       ${p.reason ? `<p class="sub" style="margin:4px 0 10px">${esc(p.reason)}${p.manualCategory && p.analysis ? `（自動の分類: ${esc(p.analysis.autoCategory)}）` : ''}</p>` : ''}
@@ -295,6 +308,9 @@ export async function renderProblem(root, id, { review = null } = {}) {
       <div class="btns" style="margin-top:8px"><input type="text" id="tagIn" list="tagList" placeholder="タグを追加" style="flex:1;min-width:0"><datalist id="tagList">${tags.map(t => `<option value="${esc(t)}">`).join('')}</datalist><button class="b small" id="tagAdd">追加</button></div>
       <h2>メモ</h2>
       <textarea id="note" placeholder="気づいたこと" style="font-family:var(--sans);font-size:15px">${esc(p.note || '')}</textarea>
+      <h2>この局面の言葉</h2>
+      <div id="qLinks">${mine.map(q => `<div class="qrow">${quoteHTML(q, { small: true })}<button class="b small" data-unlink="${esc(q.id)}" aria-label="この言葉を外す">外す</button></div>`).join('')}</div>
+      <div class="btns" style="margin-top:8px">${others.length ? `<select id="qSel" aria-label="紐づける言葉" style="flex:1;min-width:0"><option value="">集めた言葉から選ぶ</option>${others.map(q => `<option value="${esc(q.id)}">${esc(q.text.length > 24 ? q.text.slice(0, 24) + '…' : q.text)}</option>`).join('')}</select>` : ''}<a class="b small" style="text-decoration:none" href="#mind/new?pid=${encodeURIComponent(p.id)}">新しく書く</a></div>
       <h2>書き出し・操作</h2>
       <div class="btns">
         <button class="b small" id="cpSfen">SFENをコピー</button>
@@ -328,6 +344,12 @@ export async function renderProblem(root, id, { review = null } = {}) {
       const v = e.target.value;
       noteTimer = setTimeout(async () => { p = await updatePosition(p.id, { note: v }); }, 600);
     });
+    side.querySelector('#qLinks').addEventListener('click', async e => {
+      const b = e.target.closest('[data-unlink]'); if (!b) return;
+      await linkQuote(b.dataset.unlink, p.id, false); renderSide();
+    });
+    const qSel = side.querySelector('#qSel');
+    if (qSel) qSel.addEventListener('change', async e => { if (e.target.value) { await linkQuote(e.target.value, p.id, true); renderSide(); } });
     side.querySelector('#cpSfen').addEventListener('click', () => copyText(Position.fromSFEN(p.sfen).toSFEN(), 'SFENをコピーしました'));
     side.querySelector('#cpBod').addEventListener('click', () => copyText(Position.fromSFEN(p.sfen).toBOD(), 'BODをコピーしました'));
     side.querySelector('#edit').addEventListener('click', () => goto(`#edit/${p.id}`));

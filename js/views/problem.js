@@ -228,7 +228,7 @@ export async function renderProblem(root, id, { review = null } = {}) {
       <div class="btns" style="margin-bottom:8px">${catBadge(p.category)}<select id="cat" aria-label="分類を変える">${CATEGORIES.map(c => `<option${c === p.category ? ' selected' : ''}>${c}</option>`).join('')}</select>${p.manualCategory ? '<span class="sub">手動で変更</span>' : ''}</div>
       ${p.reason ? `<p class="sub" style="margin:4px 0 10px">${esc(p.reason)}${p.manualCategory && p.analysis ? `（自動の分類: ${esc(p.analysis.autoCategory)}）` : ''}</p>` : ''}
       <dl class="meta">
-        <dt>復習成績</dt><dd>${h.length ? `${oks}/${h.length}回正解` : 'まだ解いていません'}</dd>
+        <dt>復習成績</dt><dd>${h.length ? `${oks}/${h.length}回正解（${h.slice(-5).map(x => x.ok ? '○' : '×').join('')}）` : 'まだ解いていません'}</dd>
         <dt>次の出題</dt><dd>${p.status === 'ready' ? esc(dueLabel(p)[0]) + `（${p.box || 0}/5段階）` : '—'}</dd>
         <dt>登録</dt><dd>${new Date(p.createdAt).toLocaleDateString('ja-JP')}${p.profile ? '・' + esc(profileName(p.profile)) : ''}</dd>
       </dl>

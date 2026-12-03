@@ -250,6 +250,10 @@ async function renderSettings() {
       <button class="b small" id="expImg">書き出す（画像つき）</button>
       <label class="b small"><input type="file" id="imp" accept="application/json,.json" hidden>読み込む</label>
     </div>
+    <h2>アプリのバージョン</h2>
+    <p class="sub">今のバージョン: <strong id="ver">確かめています…</strong></p>
+    <div class="btns"><button class="b small" id="chk">更新を確かめる</button></div>
+    <p class="note" id="chkMsg" aria-live="polite"></p>
     <h2>このアプリについて</h2>
     <p class="sub">思考エンジン: やねうら王（GPLv3）／評価関数: つようら王11micro（MIT、やねうら王プロジェクト）。詳しくは <a href="LICENSES.md">LICENSES.md</a>。</p>
   </div>`;
@@ -277,9 +281,51 @@ async function renderSettings() {
     for (const t of await store.byIndex('templates', 'profile', prof)) await store.del('templates', t.id);
     clearCache(); toast('消しました'); renderSettings();
   });
+  showVersion();
+  $('#chk').addEventListener('click', checkUpdate);
   $('#exp').addEventListener('click', () => exportData(false));
   $('#expImg').addEventListener('click', () => exportData(true));
   $('#imp').addEventListener('change', async e => { const f = e.target.files[0]; e.target.value = ''; if (f) await importData(f); });
+}
+
+// 今のバージョンを Service Worker に問い合わせて表示する
+function showVersion() {
+  const el = main.querySelector('#ver');
+  const sw = 'serviceWorker' in navigator && navigator.serviceWorker.controller;
+  if (!el) return;
+  if (!sw) { el.textContent = '不明（ページを再読み込みしてください）'; return; }
+  const on = e => {
+    if (!e.data || e.data.type !== 'version') return;
+    navigator.serviceWorker.removeEventListener('message', on);
+    const x = main.querySelector('#ver');
+    if (x) x.textContent = String(e.data.ver).replace(/^v/, '');
+  };
+  navigator.serviceWorker.addEventListener('message', on);
+  sw.postMessage('version');
+  // 返事がないのは、問い合わせに答えられない古いバージョン
+  setTimeout(() => { const x = main.querySelector('#ver'); if (x && x.textContent.startsWith('確かめ')) x.textContent = '14以前（「更新を確かめる」を押してください）'; }, 2000);
+}
+
+// 新しいバージョンがあるか確かめ、あれば読み込んで再読み込みを案内する
+async function checkUpdate() {
+  const btn = main.querySelector('#chk'), msg = main.querySelector('#chkMsg');
+  const say = t => { if (msg) msg.textContent = t; };
+  if (!('serviceWorker' in navigator)) { say('このブラウザでは確かめられません'); return; }
+  btn.disabled = true; say('確かめています…');
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    if (!reg) { say('確かめられませんでした（ページを再読み込みしてください）'); return; }
+    await reg.update();
+    const w = reg.installing || reg.waiting;
+    if (!w) { say('最新のバージョンです'); return; }
+    say('新しいバージョンを読み込んでいます…（1分ほどかかることがあります）');
+    if (w.state !== 'activated') await new Promise(res => w.addEventListener('statechange', () => { if (w.state === 'activated' || w.state === 'redundant') res(); }));
+    if (w.state === 'redundant') { say('読み込めませんでした。通信を確かめて、もう一度押してください'); return; }
+    say('新しいバージョンの準備ができました。再読み込みします');
+    setTimeout(() => location.reload(), 800);
+  } catch (e) {
+    say('確かめられませんでした（通信を確かめてください）');
+  } finally { btn.disabled = false; }
 }
 
 async function exportData(withImages) {

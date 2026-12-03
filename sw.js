@@ -5,7 +5,7 @@
 // 3. Android の「共有」から送られた画像を受け取る（manifest の share_target）
 //
 // ファイルを変更したら VER を1つ上げること。
-const VER = 'v14';
+const VER = 'v15';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/store.js', 'js/shogi.js', 'js/tsume.js', 'js/tsume-worker.js', 'js/engine.js', 'js/classify.js', 'js/vision.js',
@@ -20,7 +20,8 @@ const SHELL = [
 self.addEventListener('install', e => {
   e.waitUntil((async () => {
     const c = await caches.open('shell-' + VER);
-    await c.addAll(SHELL);
+    // ブラウザの一時保存を通さずに取り直す（古いファイルを新しい版に入れてしまわないように）
+    await c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })));
     // 手本の画像（index.json に載っているもの）
     try {
       const list = await (await fetch('templates/quest/index.json')).json();
@@ -28,6 +29,11 @@ self.addEventListener('install', e => {
     } catch (err) { /* なくても動く */ }
     await self.skipWaiting();
   })());
+});
+
+// 画面からの問い合わせ: 今の版を返す
+self.addEventListener('message', e => {
+  if (e.data === 'version' && e.source) e.source.postMessage({ type: 'version', ver: VER });
 });
 
 self.addEventListener('activate', e => {

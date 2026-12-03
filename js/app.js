@@ -7,8 +7,8 @@ import { engine } from './engine.js';
 import { isDue, dueLabel } from './srs.js';
 import { renderProblem } from './views/problem.js';
 import { renderEditor } from './views/editor.js';
-import { renderMind, quoteHTML } from './views/mind.js';
-import { loadQuotes, saveQuotes, todayQuote } from './mind.js';
+import { renderMind, quoteHTML, listSwitch } from './views/mind.js';
+import { loadQuotes, saveQuotes, randomQuote } from './mind.js';
 import { esc, catBadge, toast, imageURL, allTags, goto, ls } from './util.js';
 
 const main = document.getElementById('main');
@@ -43,7 +43,7 @@ async function route() {
   const [path, qs] = h.split('?');
   const q = new URLSearchParams(qs || '');
   const [name, arg] = path.split('/');
-  document.querySelectorAll('nav.tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === ({ edit: 'inbox', new: 'inbox', p: 'list', mind: 'home' }[name] || name)));
+  document.querySelectorAll('nav.tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === ({ edit: 'inbox', new: 'inbox', p: 'list', mind: 'list' }[name] || name)));
   window.scrollTo(0, 0);
   try {
     if (name === 'inbox') await renderInbox();
@@ -77,13 +77,13 @@ async function renderHome() {
   const pending = all.filter(p => p.status !== 'ready').length;
   const tags = new Map();
   for (const p of ready) for (const t of p.tags || []) tags.set(t, (tags.get(t) || 0) + 1);
-  const tq = todayQuote(await loadQuotes());
+  const rq = randomQuote(await loadQuotes());
   main.innerHTML = `<div class="wrap">
     <header class="top"><img src="icons/icon-192.png" alt=""><h1>局面復習帳</h1></header>
     ${installHTML()}
     <p class="sub" id="eng">${engineLine()}</p>
     <a class="big" href="#review"><span>今日の復習<br><span style="font-size:14px;opacity:.8">間隔をあけて出し直す問題</span></span><strong>${due.length}</strong></a>
-    <a class="today" href="#mind"><span class="sub">今日の一言</span>${tq ? quoteHTML(tq) : '<span class="sub">心に残った言葉を集めておくと、ここに1日1つ出ます。</span>'}<span class="sub more">心構えを開く ›</span></a>
+    <a class="mindcard" href="#mind"><span class="sub">マインドセット</span>${rq ? quoteHTML(rq) : '<span class="sub">心に残った言葉を集めておくと、ここにランダムで1つ出ます。</span>'}<span class="sub more">一覧を開く ›</span></a>
     ${pending ? `<p class="sub"><a href="#inbox">取り込み中・確認待ちが${pending}件あります</a></p>` : ''}
     <h2>分類ごと</h2>
     <div class="tiles">${CATEGORIES.map(c => {
@@ -163,6 +163,7 @@ async function renderList(q) {
   const href = (c, t) => `#list?${new URLSearchParams({ ...(c ? { c } : {}), ...(t ? { t } : {}) })}`;
   main.innerHTML = `<div class="wrap">
     <header class="top"><h1>一覧</h1><span class="sub">${shown.length}件</span></header>
+    ${listSwitch('list')}
     <div class="scroll"><a class="chip${!cat ? ' on' : ''}" href="${href('', tag)}">すべて</a>${CATEGORIES.map(c => `<a class="chip${cat === c ? ' on' : ''}" href="${href(c, tag)}">${esc(c)} <span>${all.filter(p => p.category === c).length}</span></a>`).join('')}</div>
     <div class="btns" style="margin:10px 0">
       <select id="tag" aria-label="タグで絞り込む"><option value="">タグ: すべて</option>${tags.map(t => `<option${t === tag ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>
@@ -302,7 +303,7 @@ async function importData(file) {
     for (const im of d.images || []) await store.put('images', { id: im.id, name: im.name, blob: b64ToBlob(im.data, im.type), addedAt: Date.now() });
     if (d.settings) await saveSettings(d.settings);
     if (Array.isArray(d.quotes)) {
-      // 心構えの言葉は id ごとに上書きし、端末にだけある言葉は残す
+      // マインドセットの言葉は id ごとに上書きし、端末にだけある言葉は残す
       const byId = new Map((await loadQuotes()).map(x => [x.id, x]));
       for (const x of d.quotes) if (x && x.id) byId.set(x.id, x);
       await saveQuotes([...byId.values()]);

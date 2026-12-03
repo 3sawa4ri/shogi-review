@@ -78,8 +78,8 @@ const seq = (...v) => { let i = 0; return () => v[i++ % v.length]; };
 ok('応手の選び方（勝ち: 最善か次善）', pickReply(mk(2), 'win', seq(0.1)).move === 'm0' && pickReply(mk(2), 'win', seq(0.9)).move === 'm1');
 ok('応手の選び方（逆転: 半分は最善、残りは2〜5番目）', pickReply(mk(5), 'turn', seq(0.4)).move === 'm0' && pickReply(mk(5), 'turn', seq(0.6, 0)).move === 'm1' && pickReply(mk(5), 'turn', seq(0.6, 0.99)).move === 'm4' && pickReply(mk(7), 'turn', seq(0.6, 0.99)).move === 'm4');
 
-// 6. 心構え（名言）の選び方: この局面 → タグ → 分類 → 全体、今日の一言は日付で固定
-const { pickFor, todayQuote } = await import(pathToFileURL(path.join(root, 'js/mind.js')).href);
+// 6. マインドセット（名言）の選び方: 解いた直後は この局面 → タグ → 分類 → 全体、ホームはランダム
+const { pickFor, randomQuote } = await import(pathToFileURL(path.join(root, 'js/mind.js')).href);
 const qs = [
   { id: 'a', text: '全体', createdAt: 1 },
   { id: 'b', text: '分類', cats: ['詰将棋'], createdAt: 2 },
@@ -88,13 +88,12 @@ const qs = [
   { id: 'e', text: '  ', createdAt: 5 },
 ];
 const zero = () => 0;
-ok('心構え: 近い言葉から選ぶ', pickFor({ id: 'p1', category: '詰将棋', tags: ['終盤'] }, qs, zero).id === 'd'
+ok('マインドセット: 近い言葉から選ぶ', pickFor({ id: 'p1', category: '詰将棋', tags: ['終盤'] }, qs, zero).id === 'd'
   && pickFor({ id: 'p2', category: '詰将棋', tags: ['終盤'] }, qs, zero).id === 'c'
   && pickFor({ id: 'p2', category: '詰将棋', tags: [] }, qs, zero).id === 'b'
   && pickFor({ id: 'p2', category: '必至' }, qs, zero).id === 'a'
   && pickFor({ id: 'p2' }, [], zero) === null);
-const t0 = new Date(2026, 11, 2, 9).getTime();
-ok('心構え: 今日の一言は1日の間は同じ', todayQuote(qs, t0).id === todayQuote(qs, t0 + 10 * 36e5).id && todayQuote(qs, t0).text.trim() !== '' && todayQuote([], t0) === null);
+ok('マインドセット: ホームの1件はランダム、空なら出さない', randomQuote(qs, zero).id === 'a' && randomQuote(qs, () => 0.99).id === 'd' && randomQuote([], zero) === null);
 
 console.log(fails ? `\n不合格: ${fails}項目。直してからもう一度実行してください。` : '\n合格: すべてOKです。');
 process.exit(fails ? 1 : 0);

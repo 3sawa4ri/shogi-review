@@ -1,4 +1,4 @@
-// 心構えの画面（名言の一覧・追加・編集）
+// マインドセットの画面（名言の一覧・追加・編集）
 import { store } from '../store.js';
 import { CATEGORIES } from '../classify.js';
 import { loadQuotes, putQuote, deleteQuote, normalize } from '../mind.js';
@@ -8,6 +8,11 @@ import { esc, toast, allTags, goto } from '../util.js';
 export function quoteHTML(q, { small = false } = {}) {
   if (!q) return '';
   return `<figure class="quote${small ? ' small' : ''}"><blockquote>${esc(q.text)}</blockquote>${q.source ? `<figcaption>— ${esc(q.source)}</figcaption>` : ''}</figure>`;
+}
+
+// 一覧タブの切り替え（問題／マインドセット）
+export function listSwitch(on) {
+  return `<div class="chips seg" role="tablist" aria-label="一覧の切り替え">${[['list', '問題'], ['mind', 'マインドセット']].map(([k, l]) => `<a class="chip${k === on ? ' on' : ''}" role="tab" aria-selected="${k === on}" href="#${k}">${l}</a>`).join('')}</div>`;
 }
 
 // 紐づけ先の短い説明
@@ -21,18 +26,20 @@ export async function renderMind(root, arg, q) {
   if (arg) return renderEdit(root, arg === 'new' ? null : arg, q.get('pid') || '');
   const list = (await loadQuotes()).map(normalize).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
   root.innerHTML = `<div class="wrap">
-    <header class="top"><h1>心構え</h1><span class="sub">${list.length}件</span></header>
-    <p class="sub">将棋や勝負についての言葉を集めて、分類・タグ・局面に紐づけます。解いた直後とホームに1つずつ出ます。この端末の中だけに保存されます。</p>
-    <div class="btns"><a class="b pri" style="text-decoration:none" href="#mind/new">言葉を追加</a></div>
+    <header class="top"><h1>一覧</h1><span class="sub">${list.length}件</span></header>
+    ${listSwitch('mind')}
+    <p class="sub">将棋や勝負についての言葉を集めて、分類・タグ・局面に紐づけます。解いた直後と、ホームにランダムで1つ出ます。この端末の中だけに保存されます。</p>
+    <div class="btns"><button class="b pri" id="add">言葉を追加</button></div>
     <ul class="list" style="margin-top:12px">${list.length ? list.map(x => `<li><a href="#mind/${esc(x.id)}" style="grid-template-columns:minmax(0,1fr) auto"><span><span class="t">${esc(x.text)}</span><br><span class="s">${esc(x.source ? '— ' + x.source : '出典なし')}・${esc(linkLabel(x))}</span></span><span class="r">直す</span></a></li>`).join('')
       : '<li class="sub" style="padding:12px 4px">まだありません。本や対局で心に残った言葉を、出典つきで短く書き留めてください。</li>'}</ul>
   </div>`;
+  root.querySelector('#add').addEventListener('click', () => goto('#mind/new'));
 }
 
 async function renderEdit(root, id, pid) {
   const list = await loadQuotes();
   const cur = id ? list.find(x => x.id === id) : null;
-  if (id && !cur) { root.innerHTML = '<div class="wrap"><p>この言葉は見つかりませんでした。</p><p><a href="#mind">心構えへ</a></p></div>'; return; }
+  if (id && !cur) { root.innerHTML = '<div class="wrap"><p>この言葉は見つかりませんでした。</p><p><a href="#mind">マインドセットへ</a></p></div>'; return; }
   const q = normalize(cur || { pids: pid ? [pid] : [] });
   const tags = await allTags();
   const positions = (await Promise.all(q.pids.map(x => store.get('positions', x)))).filter(Boolean);

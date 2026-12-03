@@ -1,9 +1,8 @@
-// 心構え（名言集）のデータ。端末内の kv（キー quotes）に配列で保存する。リポジトリには同梱しない
+// マインドセット（名言集）のデータ。端末内の kv（キー quotes）に配列で保存する。リポジトリには同梱しない
 // 名言 {id, text, source, note, cats:[分類], tags:[タグ], pids:[局面ID], createdAt, updatedAt}
 import { store, newId, emit } from './store.js';
 
 const KEY = 'quotes';
-const DAY = 864e5;
 
 // 保存されている名言をすべて読む
 export async function loadQuotes() {
@@ -64,10 +63,8 @@ export function pickFor(p, quotes, rnd = Math.random) {
   return t[Math.floor(rnd() * t.length) % t.length];
 }
 
-// 今日の一言: 日付で決まる1件（その日のうちは同じ）
-export function todayQuote(quotes, now = Date.now()) {
-  const qs = quotes.map(normalize).filter(q => q.text.trim()).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
-  if (!qs.length) return null;
-  const day = Math.floor((now - new Date(now).getTimezoneOffset() * 6e4) / DAY);
-  return qs[((day * 7919) % qs.length + qs.length) % qs.length];
+// ホームに出す1件: 集めた言葉からランダムに選ぶ
+export function randomQuote(quotes, rnd = Math.random) {
+  const qs = quotes.map(normalize).filter(q => q.text.trim());
+  return qs.length ? qs[Math.floor(rnd() * qs.length) % qs.length] : null;
 }

@@ -78,5 +78,22 @@ const seq = (...v) => { let i = 0; return () => v[i++ % v.length]; };
 ok('応手の選び方（勝ち: 最善か次善）', pickReply(mk(2), 'win', seq(0.1)).move === 'm0' && pickReply(mk(2), 'win', seq(0.9)).move === 'm1');
 ok('応手の選び方（逆転: 半分は最善、残りは2〜5番目）', pickReply(mk(5), 'turn', seq(0.4)).move === 'm0' && pickReply(mk(5), 'turn', seq(0.6, 0)).move === 'm1' && pickReply(mk(5), 'turn', seq(0.6, 0.99)).move === 'm4' && pickReply(mk(7), 'turn', seq(0.6, 0.99)).move === 'm4');
 
+// 6. マインドセット（名言）の選び方: 解いた直後は この局面 → タグ → 分類 → 全体、ホームはランダム
+const { pickFor, randomQuote } = await import(pathToFileURL(path.join(root, 'js/mind.js')).href);
+const qs = [
+  { id: 'a', text: '全体', createdAt: 1 },
+  { id: 'b', text: '分類', cats: ['詰将棋'], createdAt: 2 },
+  { id: 'c', text: 'タグ', tags: ['終盤'], createdAt: 3 },
+  { id: 'd', text: '局面', pids: ['p1'], createdAt: 4 },
+  { id: 'e', text: '  ', createdAt: 5 },
+];
+const zero = () => 0;
+ok('マインドセット: 近い言葉から選ぶ', pickFor({ id: 'p1', category: '詰将棋', tags: ['終盤'] }, qs, zero).id === 'd'
+  && pickFor({ id: 'p2', category: '詰将棋', tags: ['終盤'] }, qs, zero).id === 'c'
+  && pickFor({ id: 'p2', category: '詰将棋', tags: [] }, qs, zero).id === 'b'
+  && pickFor({ id: 'p2', category: '必至' }, qs, zero).id === 'a'
+  && pickFor({ id: 'p2' }, [], zero) === null);
+ok('マインドセット: ホームの1件はランダム、空なら出さない', randomQuote(qs, zero).id === 'a' && randomQuote(qs, () => 0.99).id === 'd' && randomQuote([], zero) === null);
+
 console.log(fails ? `\n不合格: ${fails}項目。直してからもう一度実行してください。` : '\n合格: すべてOKです。');
 process.exit(fails ? 1 : 0);

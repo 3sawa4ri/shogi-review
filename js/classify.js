@@ -75,14 +75,17 @@ export async function classify(sfen, cfg = {}, onStep = () => {}) {
   // 1・2: 手番側に詰みがある
   if (top.mate > 0) {
     onStep('詰み手順と変化を調べています');
-    const limit = Math.min(c.tsumeMaxPly, Math.max(top.mate + 6, 9));
+    // エンジンの詰み手順が王手の連続なら、設定の最大手数より長くてもその手数までは探す
+    const checksOnly = allChecks(sfen, top.pv);
+    let limit = Math.min(c.tsumeMaxPly, Math.max(top.mate + 6, 9));
+    if (checksOnly) limit = Math.min(31, Math.max(limit, top.mate));
     const t = await solveInWorker(sfen, limit, c.tsumeTimeSec);
     if (t && !t.timeout && !t.error) {
       return { ...base, category: '詰将棋', reason: `王手の連続で${t.len}手で詰みます`, answer: { type: 'tree', ...t } };
     }
     const mates = lines.filter(l => l.mate > 0);
-    if (t && t.timeout && allChecks(sfen, top.pv)) {
-      return { ...base, category: '詰将棋', reason: `${top.mate}手詰（長手数のため変化は省略）`, answer: lineAnswer(pos, mates, top) };
+    if (t && t.timeout && checksOnly && top.pv.length === top.mate) {
+      return { ...base, category: '詰将棋', reason: `王手の連続で${top.mate}手で詰みます（変化は解くときに調べます）`, answer: spineAnswer(pos, top.pv) };
     }
     return { ...base, category: '必至', reason: `王手以外の手を含めて${top.mate}手で詰みます`, answer: lineAnswer(pos, mates, top) };
   }
@@ -155,6 +158,24 @@ function lineView(pos, l) {
     move: l.move, ja: pos.pvJa([l.move])[0] || l.move, cp: l.cp, mate: l.mate, score: score(l),
     depth: l.depth, pv: l.pv.slice(0, 24), pvJa: pos.pvJa(l.pv, 24),
   };
+}
+
+// 変化の木を時間内に作れなかった詰将棋の答え: エンジンの詰み手順だけを本手順にした木。
+// 解く画面では、この手順から外れた王手を指すと、その場で詰むかどうかを調べて玉方が応じる
+function spineAnswer(pos, pv) {
+  const steps = [];
+  let p = pos, prevTo = -1;
+  for (const u of pv) {
+    const m = p.findMove(u);
+    steps.push({ m: u, j: p.moveJa(m, prevTo) });
+    prevTo = m.to; p = p.play(m);
+  }
+  let next = [];
+  for (let i = steps.length - 1; i >= 0; i--) {
+    const { m, j } = steps[i];
+    next = i % 2 === 0 ? [{ m, j, d: next }] : [{ m, j, n: steps.length - i, a: next }];
+  }
+  return { type: 'tree', len: pv.length, answerJa: steps.map(x => x.j).join(' ') + ` まで${pv.length}手詰`, solution: [...pv], variations: [], tree: next };
 }
 
 function lineAnswer(pos, accepted, main) {

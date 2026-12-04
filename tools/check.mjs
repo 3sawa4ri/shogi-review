@@ -60,6 +60,8 @@ for (const m of ['P*5c', '5b5c', 'B*3a']) p = p.play(p.findMove(m));
 const alt = solveDefense(p.toSFEN(), 15, 8);
 ok('別の詰み手順の判定（▲3一角）', alt && !alt.timeout && alt.d.length > 0);
 ok('詰みのない局面', solve(sfens[0], 5, 3) === null);
+const long = solve('2l1kS3/3l1g3/1+R7/3p5/9/9/9/9/6K2 b BSPglp 1', 15, 20);
+ok('長手数の詰将棋（11手詰）も変化つきで解ける', long && long.len === 11 && long.variations.length > 0, long ? (long.timeout ? '時間切れ' : long.answerJa) : '解けない');
 
 // 5. 勝ち／逆転のビジョン（分類と、対局中の判定・応手の選び方）
 const { visionCheck, visionAnswer, pickReply, judge } = await import(pathToFileURL(path.join(root, 'js/vision.js')).href);

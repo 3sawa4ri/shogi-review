@@ -87,10 +87,11 @@ export async function classify(sfen, cfg = {}, onStep = () => {}) {
     return { ...base, category: '必至', reason: `王手以外の手を含めて${top.mate}手で詰みます`, answer: lineAnswer(pos, mates, top) };
   }
 
-  // 1': 評価値が大きいのにエンジンが詰みを見つけていないときは、王手だけの詰みを別に探す
-  if (sc[0] >= c.hisshiProbeCp) {
+  // 1': エンジンが詰みを見つけていないときも、王手だけの詰みを別に探す
+  //     （エンジンは鋭い捨て駒の詰みを見逃して評価値が伸びないことがあるので、評価値では絞らない）
+  {
     onStep('詰みがないか調べています');
-    const t = await solveInWorker(sfen, Math.min(c.tsumeMaxPly, 13), Math.min(c.tsumeTimeSec, 8));
+    const t = await solveInWorker(sfen, Math.min(c.tsumeMaxPly, 13), c.tsumeTimeSec);
     if (t && !t.timeout && !t.error) {
       return { ...base, category: '詰将棋', reason: `王手の連続で${t.len}手で詰みます`, answer: { type: 'tree', ...t } };
     }

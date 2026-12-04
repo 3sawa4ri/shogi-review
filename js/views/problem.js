@@ -103,7 +103,7 @@ export async function renderProblem(root, id, { review = null } = {}) {
         busy = true; say('この手でも詰むか確かめています…');
         const rest = node[0] ? (node[0].d.length ? node[0].d[0].n + 1 : 1) : 1;
         let r = null;
-        try { r = await solveInWorker(pos.toSFEN(), Math.min(17, Math.max(rest + 6, 9)), 8, { mode: 'defense', prevTo: m.to }); } catch (e) { r = null; }
+        try { r = await solveInWorker(pos.toSFEN(), Math.min(31, Math.max(rest + 6, 9)), 8, { mode: 'defense', prevTo: m.to }); } catch (e) { r = null; }
         busy = false;
         if (!r || r.timeout || r.error) { wrongMove(r && r.timeout ? '（詰むかどうか時間内に確かめられませんでした）' : ''); return; }
         hit = { m: usi, j: before.moveJa(m), d: r.d }; alt = true;

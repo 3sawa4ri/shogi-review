@@ -4,7 +4,7 @@
 // 木の形（アプリ全体で共通）:
 //   攻め方ノード {m: USI, j: 日本語, d: [玉方ノード...]}   d が空 = その手で詰み
 //   玉方ノード   {m: USI, j: 日本語, n: 残り手数, a: [攻め方ノード...]}  先頭が本手順
-import { Position, toUSI, P } from './shogi.js';
+import { Position, toUSI, P, N, L, B, R, promoted } from './shogi.js';
 
 class Timeout extends Error {}
 
@@ -54,39 +54,99 @@ function tick(ctx) {
   if ((++ctx.nodes & 1023) === 0 && Date.now() > ctx.deadline) throw new Timeout();
 }
 
+// 王手になる合法手を [手, 指したあとの局面] の組で返す（並びは legalMoves と同じ）。
+// 王手になりえない手は指してみる前に除いて、局面を作る回数を減らす。
 function checks(pos) {
+  const side = pos.turn, ek = pos.kingSq(1 - side);
+  if (ek < 0) return [];
   const out = [];
-  for (const m of pos.legalMoves()) {
+  for (const m of pos.pseudoMoves()) {
+    if (!mayCheck(pos, m, ek)) continue;
     const q = pos.play(m);
-    if (q.isCheck()) out.push([m, q]);
+    if (q.isCheck(side) || !q.isCheck()) continue;
+    if (m.from < 0 && m.piece === P && !q.hasLegalMove()) continue; // 打ち歩詰め
+    out.push([m, q]);
   }
   return out;
+}
+
+// 合法手を [手, 指したあとの局面] の組で返す（並びは legalMoves と同じ）。first なら1つ見つけた時点で返す
+function legalNext(pos, first = false) {
+  const side = pos.turn, out = [];
+  for (const m of pos.pseudoMoves()) {
+    const q = pos.play(m);
+    if (q.isCheck(side)) continue;
+    if (m.from < 0 && m.piece === P && q.isCheck() && !q.hasLegalMove()) continue; // 打ち歩詰め
+    out.push([m, q]);
+    if (first) break;
+  }
+  return out;
+}
+
+// その手が相手玉 ek に王手をかける可能性があるか（多めに true を返す。最後は指して確かめる）
+function mayCheck(pos, m, ek) {
+  const kc = ek % 9, kr = Math.floor(ek / 9);
+  // 動いた駒の筋を空けて、後ろの駒で王手になる（空き王手）かもしれない
+  if (m.from >= 0) {
+    const dc = kc - m.from % 9, dr = kr - Math.floor(m.from / 9);
+    if (dc === 0 || dr === 0 || Math.abs(dc) === Math.abs(dr)) return true;
+  }
+  const t = m.from < 0 ? m.piece : (m.promote ? promoted(m.piece) : m.piece);
+  let dc = kc - m.to % 9, dr = kr - Math.floor(m.to / 9);
+  if (pos.turn === 1) { dc = -dc; dr = -dr; } // 先手の向きにそろえる
+  const ac = Math.abs(dc), ar = Math.abs(dr);
+  if (ac <= 1 && ar <= 1) return true; // となりのマス
+  if (t === N && ac === 1 && dr === -2) return true; // 桂
+  if (t === L) return dc === 0 && dr < 0;
+  if (t === B || t === 13) return ac === ar;
+  if (t === R || t === 14) return dc === 0 || dr === 0;
+  return false;
 }
 
 function att(ctx, pos, n) {
   if (n <= 0) return false;
   tick(ctx);
-  const k = pos.key() + '|a' + n;
-  if (ctx.memo.has(k)) return ctx.memo.get(k);
+  const k = pos.key() + '|a';
+  const known = recall(ctx, k, n);
+  if (known != null) return known;
   let r = false;
   for (const [, q] of checks(pos)) if (dfn(ctx, q, n - 1)) { r = true; break; }
-  ctx.memo.set(k, r);
+  remember(ctx, k, n, r);
   return r;
 }
 
 function dfn(ctx, pos, n) {
-  const k = pos.key() + '|d' + n;
-  if (ctx.memo.has(k)) return ctx.memo.get(k);
-  const moves = pos.legalMoves();
+  const k = pos.key() + '|d';
+  const known = recall(ctx, k, n);
+  if (known != null) return known;
   let r;
-  if (!moves.length) r = true; // 打ち歩詰めは legalMoves 側で除外済み
-  else if (n <= 0) r = false;
+  if (n <= 0) r = !legalNext(pos, true).length;
   else {
-    r = true;
-    for (const m of moves) if (!att(ctx, pos.play(m), n - 1)) { r = false; break; }
+    const next = legalNext(pos);
+    r = true; // 逃げ道がなければ詰み（打ち歩詰めは legalNext 側で除外済み）
+    for (const [, q] of next) if (!att(ctx, q, n - 1)) { r = false; break; }
   }
-  ctx.memo.set(k, r);
+  remember(ctx, k, n, r);
   return r;
+}
+
+// 手数を深くして読み直すときに、浅い手数で調べた結果を使い回すための記録。
+// 「n手で詰む」ならそれより長い手数でも詰み、「n手では詰まない」ならそれより短い手数でも詰まない。
+// そこで局面ごとに、詰むとわかった最短の手数 t と、詰まないとわかった最長の手数 f だけを覚えておく。
+function recall(ctx, k, n) {
+  const e = ctx.memo.get(k);
+  if (!e) return null;
+  if (n >= e.t) return true;
+  if (n <= e.f) return false;
+  return null;
+}
+
+// recall() 用に、調べた結果を記録する
+function remember(ctx, k, n, r) {
+  let e = ctx.memo.get(k);
+  if (!e) { e = { t: Infinity, f: -Infinity }; ctx.memo.set(k, e); }
+  if (r) e.t = Math.min(e.t, n);
+  else e.f = Math.max(e.f, n);
 }
 
 function shortest(ctx, pos, maxPly) {

@@ -384,7 +384,9 @@ async function seedLegacy() {
 
 async function boot() {
   // エンジンのスレッドに必要な「クロスオリジン分離」は Service Worker が付ける。最初の1回だけ再読み込みが要る
-  if ('serviceWorker' in navigator) {
+  // Android アプリ版（Capacitor）ではファイルがアプリの中にあり、ヘッダーもアプリが付けるので Service Worker は使わない
+  const inApp = !!(self.Capacitor && self.Capacitor.isNativePlatform && self.Capacitor.isNativePlatform());
+  if (!inApp && 'serviceWorker' in navigator) {
     try {
       const reg = await navigator.serviceWorker.register('sw.js');
       if (!self.crossOriginIsolated && !ls.get('coi-reloaded', '')) {

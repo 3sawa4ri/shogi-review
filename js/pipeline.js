@@ -7,6 +7,7 @@
 //   analyzing 解析中
 //   ready     分類済み（復習できる）
 //   error     読み取りか解析に失敗
+import { inApp, takeNativeShared } from './native.js';
 import { store, addPosition, updatePosition, newId, emit } from './store.js';
 import { read, learn, seedTemplates } from './recognize/reader.js';
 import { classify, DEFAULTS } from './classify.js';
@@ -182,6 +183,12 @@ export async function runQueue() {
 
 // 共有（Android の「共有」から送られた画像）を取り込む
 export async function takeShared() {
+  if (inApp) {
+    // アプリ版: 共有された画像はアプリが受け取っている
+    const files = await takeNativeShared();
+    if (files.length) await addImages(files);
+    return files.length;
+  }
   if (!('caches' in self)) return 0;
   const c = await caches.open('share-inbox');
   const keys = await c.keys();

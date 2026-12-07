@@ -1,5 +1,6 @@
 package io.github.shogireview.app;
 
+import android.content.Intent;
 import android.os.Bundle;
 import android.util.Log;
 import android.webkit.WebResourceRequest;
@@ -30,6 +31,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(BackupPlugin.class); // バックアップのファイルをダウンロードフォルダに保存する
+        registerPlugin(SharePlugin.class); // 他のアプリから共有された画像を受け取る
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
 
@@ -56,6 +58,14 @@ public class MainActivity extends BridgeActivity {
 
         // 最初のページはヘッダーなしで読み込まれているので、1回だけ読み直す
         webView.post(webView::reload);
+    }
+
+    // 共有で開かれたとき（起動時も、開いている最中も）画像を受け取り、開いている画面に知らせる
+    @Override
+    protected void onNewIntent(Intent intent) {
+        boolean got = SharePlugin.receive(this, intent);
+        super.onNewIntent(intent);
+        if (got && bridge != null) bridge.triggerWindowJSEvent("appshared");
     }
 
     // 自分の配信元だけを、SharedArrayBuffer を使ってよい一覧に載せる

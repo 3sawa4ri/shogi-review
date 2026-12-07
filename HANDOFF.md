@@ -3,6 +3,7 @@
 将棋の画面のスクショ・書籍の図面・実物の盤の写真から局面を読み取り、思考エンジンで
 「詰将棋／必至／逃れ／次の一手／課題局面／分類なし」に自動で分けて、間隔をあけて復習するアプリ。
 Android の Chrome でインストールして使う PWA（サーバーなし、データは端末の中だけ）。
+2026-12-07 から、同じ中身を Android アプリ（APK）にした「アプリ版」が本命（下の「Android アプリ版」）。
 
 - 最終更新: 2026-12-02（作成: Claude）ウォーズ・実物の写真に対応、手番の扱いを追加
 - 公開URL: https://3sawa4ri.github.io/shogi-review/ ／ リポジトリ: https://github.com/3sawa4ri/shogi-review
@@ -218,3 +219,38 @@ IndexedDB の templates を種類ごとに `templates/<種類>/vectors.json`（`
 - 出題は対局形式（problem.js の visionMove）。最初の手は上位3手に入っていること。以後、1手ごとにつようら王が1秒読んで応手（勝ち=最善か次善を半々、逆転=半分は最善・残りは次善〜5番目）。応手の評価から挑戦者の評価値を出し、最初の評価値+300で正解。勝ちは−500で不正解、逆転は詰まされる形で不正解。20手で目標に届かなければ不正解。
 - 初回起動時に、保存済みの候補手の評価値から既存の「分類なし」を振り分け直す（pipeline.js migrateVision、解析し直し不要）。手で分類を変えた局面も、保存済みの候補手から対局形式で出題する（answerOf）。
 - 数値（+300/−500/20手/1秒/半々）は js/vision.js の定数。
+
+
+## Android アプリ版（2026-12-07〜）
+
+### なぜ作ったか
+Chrome の PWA は、データ（IndexedDB）が Chrome の中にある。2026-12-05、Chrome の保存領域が空になって
+溜めた局面がすべて消えた（バックアップなし、復旧できず）。Chrome の操作や自動削除の影響を受けないよう、
+Capacitor で同じ HTML/JS を APK に包んだ。Web 版（GitHub Pages）もこれまでどおり動く。
+
+### しくみ
+- `android-app/` に Capacitor の Android プロジェクト。`copy-web.mjs` がリポジトリ直下の Web 版を `www/` に写して APK に入れる。
+  ビルド手順と npm を使うのはこのフォルダの中だけ（AGENTS.md の例外。Web 版はビルドなしのまま）
+- エンジン（WebAssembly のスレッド）に要る SharedArrayBuffer: `MainActivity.java` が配信元 `https://localhost` を
+  `Profile#setCrossOriginIsolatedAllowlist` に載せ、各ファイルに `Document-Isolation-Policy` を付ける。
+  androidx.webkit 1.18.0 以降、端末の Android System WebView 153 以降が必要
+- アプリ版では Service Worker を登録しない（`js/native.js` の `inApp` で判定）
+- `BackupPlugin.java`：書き出しと自動バックアップを共有の「ダウンロード/局面復習帳」へ保存（アプリを消しても残る）。
+  自動バックアップは局面が変わって20秒後・アプリを閉じたとき・設定の「今すぐバックアップ」で `自動バックアップ.json` を上書き。
+  最初から入っている問題（legacy）しかないときは書き出さない。入れ直すと前のファイルに上書きできず「(1)」つきの別名になる
+- `SharePlugin.java`：他のアプリの「共有」から画像を受け取る（manifest の SEND / SEND_MULTIPLE）。画面側は `takeShared()`
+- 設定のバージョン欄はアプリ版では「アプリ版（sw.js の VER の番号）」。更新は新しい APK を入れて行う
+
+### APK の作り方（Windows の PC）
+```
+cd shogi-review
+git pull
+cd android-app
+npm.cmd install        # 初回と、package.json が変わったときだけ
+npm.cmd run sync       # Web 版のファイルを写す（Web 版を変えたら毎回）
+```
+Android Studio で `android-app/android` を開き、スマホを USB（またはワイヤレス デバッグ）でつないで ▶。
+- PowerShell では `npm` が実行ポリシーで止まるので `npm.cmd` を使う。Node.js 24 以上が要る
+- **同じ PC でビルドし続ける**（署名が PC ごとに違い、別の PC の APK は上書きできない。入れ直すとデータが消える）
+- Android Studio の「AGP Upgrade Assistant」は押さない（Capacitor の版と合わなくなる）
+- 入れ直すときは、先に「今すぐバックアップ」→ 入れ直し → 設定の「読み込む」でダウンロード/局面復習帳のファイルを選ぶ

@@ -4,7 +4,7 @@
 import { store, onChange } from './store.js';
 
 // アプリ版の中で動いているか
-export const inApp = !!(self.Capacitor && self.Capacitor.isNativePlatform && self.Capacitor.isNativePlatform());
+export const inApp = !!(globalThis.Capacitor && globalThis.Capacitor.isNativePlatform && globalThis.Capacitor.isNativePlatform());
 
 export const AUTO_NAME = '自動バックアップ.json';
 export const FOLDER = 'ダウンロード/局面復習帳';
@@ -58,4 +58,15 @@ export async function runBackup() {
     dirty = true;
     return null;
   } finally { busy = false; }
+}
+
+// 他のアプリから共有された画像を取り出す（File の配列）
+export async function takeNativeShared() {
+  if (!inApp) return [];
+  const r = await self.Capacitor.nativePromise('Share', 'take', {});
+  return (r && r.files || []).map(f => {
+    const bin = atob(f.data), u = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    return new File([u], f.name || 'shared.png', { type: f.type || 'image/png' });
+  });
 }

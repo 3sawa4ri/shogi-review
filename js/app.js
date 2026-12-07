@@ -447,6 +447,11 @@ async function boot() {
   });
   const shared = await takeShared();
   if (shared) { toast(`共有された画像を${shared}枚取り込みました`); location.hash = '#inbox'; }
+  // アプリ版: 開いている最中に共有されたとき
+  if (inApp) window.addEventListener('appshared', async () => {
+    const n = await takeShared();
+    if (n) { toast(`共有された画像を${n}枚取り込みました`); location.hash = '#inbox'; }
+  });
   route();
 }
 

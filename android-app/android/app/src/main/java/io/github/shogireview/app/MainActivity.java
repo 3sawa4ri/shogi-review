@@ -29,6 +29,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        registerPlugin(BackupPlugin.class); // バックアップのファイルをダウンロードフォルダに保存する
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
 

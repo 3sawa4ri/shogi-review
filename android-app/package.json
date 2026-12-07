@@ -1,0 +1,15 @@
+{
+  "name": "kyokumen-fukushucho-android",
+  "private": true,
+  "description": "局面復習帳を Android アプリ（APK）にするための殻。Web 版（リポジトリ直下）はビルドなしのまま。",
+  "scripts": {
+    "copy": "node copy-web.mjs",
+    "sync": "node copy-web.mjs && npx cap sync android",
+    "open": "npx cap open android"
+  },
+  "dependencies": {
+    "@capacitor/android": "9.1.0",
+    "@capacitor/cli": "9.1.0",
+    "@capacitor/core": "9.1.0"
+  }
+}

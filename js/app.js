@@ -10,6 +10,7 @@ import { renderEditor } from './views/editor.js';
 import { renderMind, quoteHTML, listSwitch } from './views/mind.js';
 import { loadQuotes, saveQuotes, randomQuote } from './mind.js';
 import { esc, catBadge, toast, imageURL, allTags, goto, ls } from './util.js';
+import { inApp, saveFile, startAutoBackup, runBackup, backupSoon, AUTO_NAME, FOLDER } from './native.js';
 
 const main = document.getElementById('main');
 
@@ -244,7 +245,9 @@ async function renderSettings() {
     <p class="sub">覚えた駒の手本: ${Object.entries(PROFILES).filter(([k]) => k !== 'auto').map(([k, v]) => `${esc(v.name)} ${byProf[k] || 0}`).join('・')}</p>
     <div class="btns"><select id="resetProf">${Object.entries(PROFILES).filter(([k]) => k !== 'auto').map(([k, v]) => `<option value="${k}">${esc(v.name)}</option>`).join('')}</select><button class="b small danger" id="resetTpl">この種類の手本を消す</button></div>
     <h2>バックアップ</h2>
-    <p class="sub">データはこの端末の中だけにあります。機種変更の前などに書き出してください。</p>
+    ${inApp ? `<p class="sub">局面が変わると「${esc(FOLDER)}/${esc(AUTO_NAME)}」に自動で書き出します（アプリを消してもファイルは残ります）。<br>最後の自動バックアップ: <strong id="autoAt">${await autoAtText()}</strong></p>
+    <div class="btns"><button class="b small" id="autoNow">今すぐバックアップ</button></div>
+    <p class="sub">書き出したファイルも「${esc(FOLDER)}」に入ります。</p>` : '<p class="sub">データはこの端末の中だけにあります。機種変更の前などに書き出してください。</p>'}
     <div class="btns">
       <button class="b small" id="exp">書き出す（画像なし）</button>
       <button class="b small" id="expImg">書き出す（画像つき）</button>
@@ -252,7 +255,7 @@ async function renderSettings() {
     </div>
     <h2>アプリのバージョン</h2>
     <p class="sub">今のバージョン: <strong id="ver">確かめています…</strong></p>
-    <div class="btns"><button class="b small" id="chk">更新を確かめる</button></div>
+    ${inApp ? '' : '<div class="btns"><button class="b small" id="chk">更新を確かめる</button></div>'}
     <p class="note" id="chkMsg" aria-live="polite"></p>
     <h2>このアプリについて</h2>
     <p class="sub">思考エンジン: やねうら王（GPLv3）／評価関数: つようら王11micro（MIT、やねうら王プロジェクト）。詳しくは <a href="LICENSES.md">LICENSES.md</a>。</p>
@@ -282,7 +285,12 @@ async function renderSettings() {
     clearCache(); toast('消しました'); renderSettings();
   });
   showVersion();
-  $('#chk').addEventListener('click', checkUpdate);
+  if (!inApp) $('#chk').addEventListener('click', checkUpdate);
+  if (inApp) $('#autoNow').addEventListener('click', async () => {
+    const at = await runBackup();
+    toast(at ? 'バックアップしました' : 'バックアップできませんでした（まだ局面がないときは書き出しません）');
+    const x = $('#autoAt'); if (x) x.textContent = await autoAtText();
+  });
   $('#exp').addEventListener('click', () => exportData(false));
   $('#expImg').addEventListener('click', () => exportData(true));
   $('#imp').addEventListener('change', async e => { const f = e.target.files[0]; e.target.value = ''; if (f) await importData(f); });
@@ -291,6 +299,7 @@ async function renderSettings() {
 // 今のバージョンを Service Worker に問い合わせて表示する
 function showVersion() {
   const el = main.querySelector('#ver');
+  if (el && inApp) { appVersion().then(v => { el.textContent = `アプリ版（${v}）`; }); return; }
   const sw = 'serviceWorker' in navigator && navigator.serviceWorker.controller;
   if (!el) return;
   if (!sw) { el.textContent = '不明（ページを再読み込みしてください）'; return; }
@@ -328,13 +337,37 @@ async function checkUpdate() {
   } finally { btn.disabled = false; }
 }
 
-async function exportData(withImages) {
+// アプリ版の中身の版（sw.js の VER と同じ番号）を返す
+async function appVersion() {
+  try { const m = (await (await fetch('sw.js')).text()).match(/const VER = 'v?([^']+)'/); return m ? m[1] : '不明'; } catch (e) { return '不明'; }
+}
+
+// 最後の自動バックアップの日時を文字にする
+async function autoAtText() {
+  const at = await store.kvGet('autoBackupAt', 0);
+  return at ? new Date(at).toLocaleString('ja-JP') : 'まだありません';
+}
+
+// バックアップの中身を作る
+async function backupData(withImages) {
   const data = { app: 'shogi-lab', version: 1, exportedAt: Date.now(), positions: await store.all('positions'), templates: await store.all('templates'), settings: await getSettings(), quotes: await loadQuotes(), images: [] };
   if (withImages) for (const im of await store.all('images')) data.images.push({ id: im.id, name: im.name, type: im.blob.type, data: await blobToB64(im.blob) });
+  return data;
+}
+
+async function exportData(withImages) {
+  const data = await backupData(withImages);
+  const d = new Date();
+  const name = `shogi-lab-${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}.json`;
+  if (inApp) {
+    try { await saveFile(name, JSON.stringify(data), false); toast(`「${FOLDER}」に書き出しました`); }
+    catch (e) { toast('書き出せませんでした: ' + (e.message || e)); }
+    return;
+  }
   const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
-  const a = document.createElement('a'), d = new Date();
+  const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `shogi-lab-${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}.json`;
+  a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   toast('書き出しました');
@@ -356,6 +389,7 @@ async function importData(file) {
     }
     clearCache();
     toast(`${(d.positions || []).length}件を読み込みました`);
+    backupSoon();
     goto('#home');
   } catch (e) { toast('読み込めませんでした: ' + e.message); }
 }
@@ -384,7 +418,8 @@ async function seedLegacy() {
 
 async function boot() {
   // エンジンのスレッドに必要な「クロスオリジン分離」は Service Worker が付ける。最初の1回だけ再読み込みが要る
-  if ('serviceWorker' in navigator) {
+  // Android アプリ版（Capacitor）ではファイルがアプリの中にあり、ヘッダーもアプリが付けるので Service Worker は使わない
+  if (!inApp && 'serviceWorker' in navigator) {
     try {
       const reg = await navigator.serviceWorker.register('sw.js');
       if (!self.crossOriginIsolated && !ls.get('coi-reloaded', '')) {
@@ -404,6 +439,7 @@ async function boot() {
   }
   await init();
   await seedLegacy();
+  startAutoBackup(() => backupData(false));
   window.addEventListener('hashchange', route);
   onChange(kind => {
     if (kind === 'progress') { showProgress(); const e = document.getElementById('eng'); if (e) e.innerHTML = engineLine(); }
@@ -411,6 +447,11 @@ async function boot() {
   });
   const shared = await takeShared();
   if (shared) { toast(`共有された画像を${shared}枚取り込みました`); location.hash = '#inbox'; }
+  // アプリ版: 開いている最中に共有されたとき
+  if (inApp) window.addEventListener('appshared', async () => {
+    const n = await takeShared();
+    if (n) { toast(`共有された画像を${n}枚取り込みました`); location.hash = '#inbox'; }
+  });
   route();
 }
 

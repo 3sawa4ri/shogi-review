@@ -1,19 +1,23 @@
-/* VOICE: 道場の稽古帳。盤が主役、装飾は控えめ
-   IDEA: 榧の将棋盤と、局面を種類ごとに綴じた手帳
+/* VOICE: Waitzkin — 非公式・私用のオマージュ。言葉と局面を結び、習得の習慣をつくる稽古帳。盤が主役、装飾は控えめ
+   IDEA: 森の中で型を稽古する人（ドット絵のアイコン）と、局面を綴じた手帳
    PICTURE: 実際に指せる盤（各画面の上部）
-   COLOUR and TYPE: 白い紙と墨、榧の黄、成駒の朱。見出しと駒は明朝、本文はゴシック
-   LAYOUT: 上に小さな見出し、下に固定のタブ。600px未満は一列 */
-:root{color-scheme:light dark;--bg:light-dark(#fbfaf7,#141311);--ink:light-dark(#1b1a17,#ecebe6);--sub:light-dark(#5d5a52,#a9a69d);--line:light-dark(#e3e0d8,#2c2a26);--card:light-dark(#ffffff,#1d1c19);--soft:light-dark(#f3efe6,#221f1a);--wood:#e2b867;--wood2:#d9a94f;--grid:#4a3413;--shu:#c8281a;--ok:#1f7a4a;--warn:#c77700;
+   COLOUR and TYPE: アイコンの13色から。生成りの紙と茄子紺の墨、苔の緑をアクセントに。盤は榧のまま、成駒と不正解は朱。見出しと駒は明朝、本文はゴシック
+   LAYOUT: 上に小さな見出し（下にドットの帯）、下に固定のタブ。600px未満は一列 */
+:root{color-scheme:light dark;--bg:light-dark(#f4f1e6,#120d18);--ink:light-dark(#261b2e,#f3e9da);--sub:light-dark(#6a5a62,#b4a6a8);--line:light-dark(#dfd9c6,#2e2338);--card:light-dark(#fffdf6,#1b1423);--soft:light-dark(#ebe7d5,#261b2e);--wood:#e2b867;--wood2:#d9a94f;--grid:#4a3413;--shu:#c8281a;--ok:#1f7a4a;--warn:#c77700;
+  --acc:light-dark(#606b35,#a1aa66);--acc2:light-dark(#454c28,#7f8a47);--moss:#606b35;--moss2:#7f8a47;--moss3:#454c28;
   --mincho:"Shippori Mincho B1","Noto Serif CJK JP","Noto Serif JP",serif;--sans:"Noto Sans JP",system-ui,sans-serif}
 *{box-sizing:border-box;min-width:0}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 var(--sans);overflow-x:clip;-webkit-tap-highlight-color:transparent;padding-bottom:calc(68px + env(safe-area-inset-bottom))}
 button,input,select,textarea{font:inherit;color:inherit}
 .wrap{max-width:1000px;margin:0 auto;padding:14px max(4vw,12px) 24px}
-header.top{display:flex;align-items:center;gap:10px;margin-bottom:8px}
-header.top img{width:30px;height:30px;border-radius:7px}
-h1{font:800 clamp(22px,5vw,30px)/1.15 var(--mincho);margin:0;flex:1;text-wrap:balance}
-h2{font:700 19px/1.3 var(--mincho);margin:24px 0 10px}
+header.top{display:flex;align-items:center;gap:12px;margin-bottom:12px;padding-bottom:10px;position:relative}
+/* アイコンのドット絵に合わせた、2色の市松の帯 */
+header.top::after{content:"";position:absolute;left:0;right:0;bottom:0;height:4px;background:repeating-conic-gradient(var(--moss) 0 25%,var(--moss2) 0 50%) 0 0/4px 4px;opacity:.85}
+header.top img{width:40px;height:40px;border-radius:4px;image-rendering:pixelated;box-shadow:0 0 0 2px var(--ink)}
+h1{font:800 clamp(22px,5vw,30px)/1.15 var(--mincho);margin:0;flex:1;text-wrap:balance;letter-spacing:.02em}
+h2{font:700 19px/1.3 var(--mincho);margin:24px 0 10px;display:flex;align-items:center;gap:8px}
+h2::before{content:"";flex:none;width:8px;height:8px;background:var(--acc);box-shadow:3px 3px 0 var(--acc2)}
 h3{font:700 16px/1.3 var(--sans);margin:16px 0 8px}
 .sub{color:var(--sub);font-size:14px}
 .note{font-size:13px;color:var(--sub);margin:6px 0}
@@ -23,8 +27,9 @@ h3{font:700 16px/1.3 var(--sans);margin:16px 0 8px}
 nav.tabs{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(5,1fr);background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:20}
 nav.tabs a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:60px;color:var(--sub);text-decoration:none;font-size:12px;position:relative}
 nav.tabs a svg{width:22px;height:22px}
-nav.tabs a.on{color:var(--shu);font-weight:700}
-nav.tabs a .badge{position:absolute;top:6px;left:calc(50% + 6px);background:var(--shu);color:#fff;font-size:11px;line-height:16px;min-width:16px;padding:0 4px;border-radius:8px;text-align:center}
+nav.tabs a.on{color:var(--acc);font-weight:700}
+nav.tabs a.on::before{content:"";position:absolute;top:0;left:30%;right:30%;height:3px;background:var(--acc)}
+nav.tabs a .badge{position:absolute;top:6px;left:calc(50% + 6px);background:var(--acc2);color:#fff;font-size:11px;line-height:16px;min-width:16px;padding:0 4px;border-radius:8px;text-align:center}
 
 /* ボタン */
 .btns{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
@@ -33,7 +38,7 @@ button.b.pri,label.b.pri{background:var(--ink);color:var(--bg);border-color:var(
 button.b.danger{color:var(--shu)}
 button.b.small{min-height:36px;padding:0 12px;font-size:14px}
 button.b:disabled{opacity:.45;cursor:default}
-button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible,label.b:focus-within{outline:2px solid var(--shu);outline-offset:1px}
+button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible,label.b:focus-within{outline:2px solid var(--acc);outline-offset:1px}
 select,input[type=text],input[type=number],textarea{min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);font-size:16px}
 textarea{width:100%;min-height:90px;font:14px/1.5 ui-monospace,monospace}
 
@@ -59,7 +64,7 @@ textarea{width:100%;min-height:90px;font:14px/1.5 ui-monospace,monospace}
 .palette{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px}
 .palette button{aspect-ratio:1/1.1;border:1px solid var(--line);border-radius:6px;background:linear-gradient(160deg,var(--wood),var(--wood2));display:grid;place-items:center;padding:0;cursor:pointer}
 .palette button.empty{background:var(--soft);font-size:11px;color:var(--sub);line-height:1.1}
-.palette.tools button.on{outline:3px solid var(--shu);outline-offset:-3px}
+.palette.tools button.on{outline:3px solid var(--acc);outline-offset:-3px}
 .palette .row-label{grid-column:1/-1;font-size:12px;color:var(--sub);margin-top:4px}
 
 /* メッセージ */
@@ -74,7 +79,7 @@ textarea{width:100%;min-height:90px;font:14px/1.5 ui-monospace,monospace}
 .tile strong{display:block;font:800 30px/1.1 var(--mincho)}
 .tile span{font-size:13px;color:var(--sub)}
 .tile .due{color:var(--shu);font-weight:700}
-.big{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px;border-radius:14px;background:var(--ink);color:var(--bg);text-decoration:none;margin:10px 0 4px}
+.big{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px;border-radius:14px;background:linear-gradient(135deg,#261b2e 55%,#433042);color:#f3e9da;box-shadow:inset 0 -4px 0 var(--moss);text-decoration:none;margin:10px 0 4px}
 .big strong{font:800 38px/1 var(--mincho)}
 .list{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
 .list>li>a,.list>li>button{width:100%;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 12px;align-items:center;text-align:left;padding:10px 4px;border:0;border-bottom:1px solid var(--line);background:none;color:var(--ink);text-decoration:none;cursor:pointer;min-height:56px}
@@ -91,11 +96,11 @@ textarea{width:100%;min-height:90px;font:14px/1.5 ui-monospace,monospace}
 .scroll .chip{flex:none}
 
 /* 解答 */
-.ans{margin-top:12px;padding:12px 14px;border-left:3px solid var(--shu);background:var(--card);font:700 17px/1.6 var(--mincho)}
+.ans{margin-top:12px;padding:12px 14px;border-left:3px solid var(--acc);background:var(--card);font:700 17px/1.6 var(--mincho)}
 .ans small{display:block;font:400 14px/1.6 var(--sans);color:var(--sub);margin-top:4px}
 .vars{margin-top:10px;display:grid;gap:6px}.vars>span{font:500 13px var(--sans);color:var(--sub)}
 .var{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;text-align:left;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:700 16px/1.5 var(--mincho);cursor:pointer}
-.var em{font:500 12px var(--sans);color:var(--sub);font-style:normal}.var i{margin-left:auto;font:500 12px var(--sans);color:var(--shu);font-style:normal}
+.var em{font:500 12px var(--sans);color:var(--sub);font-style:normal}.var i{margin-left:auto;font:500 12px var(--sans);color:var(--acc);font-style:normal}
 table.cands{width:100%;border-collapse:collapse;font-size:14px}
 table.cands td,table.cands th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
 table.cands th{font-weight:500;color:var(--sub);font-size:12px}
@@ -116,7 +121,7 @@ dl.meta dt{color:var(--sub)}dl.meta dd{margin:0}
 .hed button{width:32px;height:36px;border:1px solid var(--line);border-radius:6px;background:var(--card);padding:0;cursor:pointer}
 .hed strong{min-width:16px;text-align:center}
 .prog{height:4px;background:var(--soft);border-radius:2px;overflow:hidden;margin:6px 0}
-.prog i{display:block;height:100%;background:var(--shu);width:0;transition:width .3s}
+.prog i{display:block;height:100%;background:var(--acc);width:0;transition:width .3s}
 .field{display:grid;gap:4px;margin:10px 0}
 .field label{font-size:13px;color:var(--sub)}
 .grid2{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:4px 16px}
@@ -137,16 +142,16 @@ dl.meta dt{color:var(--sub)}dl.meta dd{margin:0}
 }
 @media(prefers-reduced-motion:reduce){.stage,.prog i,.toast{transition:none}}
 
-.card{background:#fff;border:1px solid var(--line,#ddd);border-radius:12px;padding:12px;margin:10px 0}
-.card.install{border-color:var(--shu);background:#fff7f5}
+.card{background:var(--card);border:1px solid var(--line,#ddd);border-radius:12px;padding:12px;margin:10px 0}
+.card.install{border-color:var(--acc);background:var(--soft)}
 
 /* マインドセット（名言） */
-.quote{margin:12px 0 0;padding:10px 14px;border-left:3px solid var(--wood2);background:var(--soft);border-radius:0 8px 8px 0}
+.quote{margin:12px 0 0;padding:10px 14px;border-left:3px solid var(--acc);background:var(--soft);border-radius:0 8px 8px 0}
 .quote blockquote{margin:0;font:700 17px/1.7 var(--mincho);white-space:pre-wrap}
 .quote figcaption{margin-top:4px;font-size:13px;color:var(--sub);text-align:right}
 .quote.small{margin:0;padding:6px 10px}.quote.small blockquote{font-size:15px}
 .qrow{display:flex;gap:8px;align-items:center;margin:6px 0}.qrow .quote{flex:1}
-a.mindcard{display:block;margin:12px 0 4px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);text-decoration:none}
+a.mindcard{display:block;margin:12px 0 4px;padding:12px 14px;border:1px solid var(--line);border-top:3px solid var(--acc);border-radius:12px;background:var(--card);color:var(--ink);text-decoration:none}
 a.mindcard .quote{margin:6px 0}
 a.mindcard .more{display:block;text-align:right}
 .chips.seg{margin:0 0 10px}.chips.seg a{text-decoration:none}

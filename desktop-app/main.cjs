@@ -1,4 +1,4 @@
-// 局面復習帳 Windows 版（Electron）の本体
+// Waitzkin（旧名: 局面復習帳）Windows 版（Electron）の本体
 // - Web 版のファイル（www/）を app://local/ から配信する。エンジンのスレッド（SharedArrayBuffer）のため、
 //   クロスオリジン分離のヘッダー（COOP / COEP）を付ける（Web 版では sw.js が付けているもの）
 // - データ（IndexedDB）は Chrome ではなく、このアプリ専用の場所（%APPDATA%\局面復習帳）に保存される
@@ -14,6 +14,9 @@ const TYPES = {
   '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json',
   '.wasm': 'application/wasm', '.png': 'image/png', '.svg': 'image/svg+xml', '.md': 'text/plain; charset=utf-8', '.bin': 'application/octet-stream',
 };
+
+// アプリ名を Waitzkin に変えても、データは旧名のフォルダ（%APPDATA%\局面復習帳）のまま使い続ける
+app.setPath('userData', path.join(app.getPath('appData'), '局面復習帳'));
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }]);
 
@@ -59,7 +62,7 @@ ipcMain.handle('save', async (e, { name, text, overwrite }) => {
 // 窓を開く
 function createWindow() {
   const win = new BrowserWindow({
-    width: 1280, height: 900, backgroundColor: '#f6f1e7', autoHideMenuBar: true,
+    width: 1280, height: 900, backgroundColor: '#f4f1e6', autoHideMenuBar: true,
     icon: path.join(WWW, 'icons', 'icon-512.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });

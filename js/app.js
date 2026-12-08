@@ -86,7 +86,7 @@ async function renderHome() {
   for (const p of ready) for (const t of p.tags || []) tags.set(t, (tags.get(t) || 0) + 1);
   const rq = randomQuote(await loadQuotes());
   main.innerHTML = `<div class="wrap">
-    <header class="top"><img src="icons/icon-192.png" alt=""><h1>局面復習帳</h1></header>
+    <header class="top"><img src="icons/icon-192.png" alt=""><h1>Waitzkin</h1></header>
     ${installHTML()}
     <p class="sub" id="eng">${engineLine()}</p>
     <a class="big" href="#review"><span>今日の復習<br><span style="font-size:14px;opacity:.8">間隔をあけて出し直す問題</span></span><strong>${due.length}</strong></a>

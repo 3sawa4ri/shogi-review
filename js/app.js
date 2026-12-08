@@ -1,6 +1,6 @@
 // 画面の切り替えと、ホーム・取り込み・一覧・復習・設定の各画面
 import { store, onChange, addPosition } from './store.js';
-import { init, addImages, getSettings, saveSettings, progress, runQueue, takeShared, readOne } from './pipeline.js';
+import { init, addImages, getSettings, saveSettings, progress, runQueue, takeShared } from './pipeline.js';
 import { CATEGORIES, DEFAULTS } from './classify.js';
 import { PROFILES, clearCache } from './recognize/reader.js';
 import { engine } from './engine.js';
@@ -44,7 +44,12 @@ async function route() {
   const [path, qs] = h.split('?');
   const q = new URLSearchParams(qs || '');
   const [name, arg] = path.split('/');
-  document.querySelectorAll('nav.tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === ({ edit: 'inbox', new: 'inbox', p: 'list', mind: 'list' }[name] || name)));
+  document.querySelectorAll('nav.tabs a').forEach(a => {
+    const on = a.dataset.tab === ({ edit: 'inbox', new: 'inbox', p: 'list', mind: 'list' }[name] || name);
+    a.classList.toggle('on', on);
+    // 読み上げ機能向けに、今いる画面のタブを伝える
+    if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  });
   window.scrollTo(0, 0);
   try {
     if (name === 'inbox') await renderInbox();
@@ -132,7 +137,7 @@ async function renderInbox() {
   const ul = main.querySelector('#list');
   for (const p of all) {
     const li = document.createElement('li');
-    const thumb = p.imageId ? await imageURL(p.imageId) : '';
+  const thumb = p.imageId ? await imageURL(p.imageId) : '';
     const target = p.status === 'review' || (p.status === 'error' && p.imageId) ? `#edit/${p.id}` : `#p/${p.id}`;
     li.innerHTML = `<a href="${target}">${thumb ? `<img class="thumb" src="${thumb}" alt="">` : '<span class="thumb"></span>'}<span><span class="t">${esc(STATUS_JA[p.status] || p.status)}</span><br><span class="s">${esc(p.status === 'error' ? p.error || '' : p.status === 'review' ? reviewNote(p) : PROFILES[p.profile] ? PROFILES[p.profile].name : '手入力')}</span></span><span class="r">${p.status === 'review' ? '確認する' : ''}</span></a>`;
     ul.appendChild(li);
@@ -173,14 +178,28 @@ async function renderList(q) {
     <ul class="list" id="ul">${shown.length ? '' : '<li class="sub" style="padding:12px 4px">該当する局面はありません</li>'}</ul></div>`;
   main.querySelector('#tag').addEventListener('change', e => goto(href(cat, e.target.value)));
   const ul = main.querySelector('#ul');
-  for (const p of shown.slice(0, 300)) {
-    const li = document.createElement('li');
-    const thumb = p.imageId ? await imageURL(p.imageId) : '';
-    const best = p.analysis && p.analysis.lines && p.analysis.lines[0];
-    const [dl, dc] = dueLabel(p);
-    li.innerHTML = `<a href="#p/${p.id}">${thumb ? `<img class="thumb" src="${thumb}" alt="">` : '<span class="thumb"></span>'}<span><span class="t">${catBadge(p.category)} ${best && p.category !== '課題局面' ? '' : ''}${esc((p.tags || []).join('・'))}</span><br><span class="s">${esc(p.reason || '')}</span></span><span class="r${dc ? ' due' : ''}" style="${dc ? 'color:var(--shu);font-weight:700' : ''}">${esc(dl)}<br><span class="s">${(p.history || []).slice(-5).map(x => x.ok ? '○' : '×').join('')}</span></span></a>`;
-    ul.appendChild(li);
-  }
+  // 300件ずつ表示し、残りは「さらに表示」で足す
+  let from = 0;
+  const more = document.createElement('button');
+  more.className = 'b small';
+  more.style.margin = '10px 0';
+  const page = async () => {
+    more.remove();
+    const end = Math.min(from + 300, shown.length);
+    for (; from < end; from++) await listItem(ul, shown[from]);
+    if (from < shown.length) { more.textContent = `さらに表示（残り${shown.length - from}件）`; ul.after(more); }
+  };
+  more.addEventListener('click', page);
+  await page();
+}
+
+// 一覧の1行を作って足す
+async function listItem(ul, p) {
+  const li = document.createElement('li');
+  const thumb = p.imageId ? await imageURL(p.imageId) : '';
+  const [dl, dc] = dueLabel(p);
+  li.innerHTML = `<a href="#p/${p.id}">${thumb ? `<img class="thumb" src="${thumb}" alt="">` : '<span class="thumb"></span>'}<span><span class="t">${catBadge(p.category)} ${esc((p.tags || []).join('・'))}</span><br><span class="s">${esc(p.reason || '')}</span></span><span class="r${dc ? ' due' : ''}" style="${dc ? 'color:var(--shu);font-weight:700' : ''}">${esc(dl)}<br><span class="s">${(p.history || []).slice(-5).map(x => x.ok ? '○' : '×').join('')}</span></span></a>`;
+  ul.appendChild(li);
 }
 
 // ------------------------------------------------------------ 復習
@@ -377,7 +396,16 @@ async function importData(file) {
   try {
     const d = JSON.parse(await file.text());
     if (d.app !== 'shogi-lab') throw new Error('このアプリのバックアップではありません');
-    for (const p of d.positions || []) await store.put('positions', p);
+    // 同じ局面が端末にあるときは、正誤記録が新しいほうを残す（古いバックアップで記録を巻き戻さない）
+    // 記録の新しさが同じなら更新日時で比べる
+    const last = x => Math.max(0, ...(x.history || []).map(h => h.at || 0));
+    let added = 0, updated = 0, kept = 0;
+    for (const p of d.positions || []) {
+      const cur = p && p.id ? await store.get('positions', p.id) : null;
+      if (cur && (last(cur) > last(p) || (last(cur) === last(p) && (cur.updatedAt || 0) > (p.updatedAt || 0)))) { kept++; continue; }
+      await store.put('positions', p);
+      if (cur) updated++; else added++;
+    }
     for (const t of d.templates || []) await store.put('templates', t);
     for (const im of d.images || []) await store.put('images', { id: im.id, name: im.name, blob: b64ToBlob(im.data, im.type), addedAt: Date.now() });
     if (d.settings) await saveSettings(d.settings);
@@ -388,7 +416,7 @@ async function importData(file) {
       await saveQuotes([...byId.values()]);
     }
     clearCache();
-    toast(`${(d.positions || []).length}件を読み込みました`);
+    toast(`新しく${added}件、上書き${updated}件を読み込みました${kept ? `（端末のほうが新しい${kept}件はそのまま）` : ''}`);
     backupSoon();
     goto('#home');
   } catch (e) { toast('読み込めませんでした: ' + e.message); }
@@ -467,5 +495,4 @@ function showUpdateBar() {
   document.body.appendChild(bar);
 }
 
-void readOne;
 boot();

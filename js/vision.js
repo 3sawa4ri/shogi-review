@@ -1,11 +1,11 @@
 // 「勝ちのビジョン」「逆転のビジョン」の分類と、対局形式の出題で使う判定。
 //
 //   勝ちのビジョン 手番側が優勢で、上位3手の評価値に差がない局面。
-//                 つようら王が最善手か次善手で応じるので、評価値を最初より300点上げれば正解、
-//                 500点下げてしまったら不正解。
+//                 つようら王が最善手か次善手で応じる。500点下げてしまったら不正解。
 //   逆転のビジョン 手番側が劣勢で、上位3手の評価値に差がない局面。
-//                 つようら王は半分の確率で次善手〜5番目の候補手で応じる。
-//                 評価値を最初より300点上げれば正解、詰まされたら不正解。
+//                 つようら王は半分の確率で次善手〜5番目の候補手で応じる。詰まされたら不正解。
+//   どちらも、つようら王は「指したあと挑戦者の評価値が目標（最初より+300）に届かない」候補手の中からだけ選ぶ
+//   （自滅する手は選ばない）。どの候補手でも目標に届いてしまう＝最善の応手でも防げない局面になったら正解。
 import { score } from './engine.js';
 
 export const VISION = {
@@ -32,13 +32,17 @@ export function visionAnswer(kind, view) {
   return { type: 'vision', kind, base: view[0].score, goal: VISION_GOAL, lose: kind === 'win' ? VISION_LOSE : null, lines: view };
 }
 
-// つようら王の応手を選ぶ。lines は応手側から見て評価値の高い順
-//   勝ち: 最善手か次善手（半々）／逆転: 半分は最善手、残りは次善手〜5番目から1つ
-export function pickReply(lines, kind, rnd = Math.random) {
-  if (lines.length < 2) return lines[0];
-  if (kind === 'win') return rnd() < 0.5 ? lines[0] : lines[1];
-  if (rnd() < 0.5) return lines[0];
-  const rest = lines.slice(1, 5);
+// つようら王の応手を選ぶ。lines は応手側から見て評価値の高い順、a は解答データ
+//   まず、指したあと挑戦者の評価値が目標に届かない候補手（ゲームが続く手）だけに絞る。
+//   その中で 勝ち: 最善手か次善手（半々）／逆転: 半分は最善手、残りは次善手〜5番目から1つ
+//   どの候補手でも目標に届いてしまうときは null（挑戦者の正解）
+export function pickReply(lines, a, rnd = Math.random) {
+  const ok = lines.filter(l => -score(l) < a.base + a.goal);
+  if (!ok.length) return null;
+  if (ok.length < 2) return ok[0];
+  if (a.kind === 'win') return rnd() < 0.5 ? ok[0] : ok[1];
+  if (rnd() < 0.5) return ok[0];
+  const rest = ok.slice(1, 5);
   return rest[Math.floor(rnd() * rest.length)];
 }
 

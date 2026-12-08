@@ -3,7 +3,7 @@ import { store, updatePosition, removePosition } from '../store.js';
 import { Position, toUSI } from '../shogi.js';
 import { BoardView, MoveInput } from '../ui/board.js';
 import { CATEGORIES, evalLabel, solveInWorker } from '../classify.js';
-import { engine } from '../engine.js';
+import { engine, score } from '../engine.js';
 import { VISION, VISION_MS, VISION_MAX_MOVES, visionAnswer, pickReply, judge, evText } from '../vision.js';
 import { next as srsNext, dueLabel } from '../srs.js';
 import { reanalyze } from '../pipeline.js';
@@ -179,14 +179,24 @@ export async function renderProblem(root, id, { review = null } = {}) {
     try { lines = await engine.analyze(after.toSFEN(), { multipv: VISION[a.kind].multipv, movetimeMs: VISION_MS }); } catch (e) { lines = []; }
     if (ticket !== replyTicket || pos !== after) return; // やり直したなど
     busy = false;
-    const l = lines.length ? pickReply(lines, a.kind) : null;
+    const goal = evText(a.base + a.goal);
+    const l = lines.length ? pickReply(lines, a) : null;
+    if (!l && lines.length) {
+      // どの候補手でも目標に届く＝最善の応手でも防げない。最善の応手を盤に指して正解にする
+      const bm = after.findMove(lines[0].move);
+      if (bm) {
+        const note = `つようら王の最善の応手 ${after.moveJa(bm, view.last)}`;
+        apply(bm);
+        visionEnd(true, `正解！ ${note}でも評価値が${evText(-score(lines[0]))}になり、目標の${goal}を防げません`);
+        return;
+      }
+    }
     const rm = l && after.findMove(l.move);
     if (!rm) { done = true; say('つようら王が応手を返せませんでした。「やり直す」で解き直せます', 'bad'); return; }
     const k = lines.indexOf(l);
     const note = `つようら王の応手は ${after.moveJa(rm, view.last)}${k > 0 ? `（${k + 1}番目の候補）` : ''}`;
     apply(rm);
     const j = judge(a, l);
-    const goal = evText(a.base + a.goal);
     if (j.result === 'ok') visionEnd(true, `正解！ ${note}。評価値が${evText(j.ev)}になり、目標の${goal}に届きました`);
     else if (j.result === 'ng') visionEnd(false, j.mated ? `${note}。詰みを逃れられません` : `${note}。評価値が${evText(j.ev)}まで下がりました（最初より${-a.lose}点以上の悪化）`);
     else if (vis.n >= VISION_MAX_MOVES) visionEnd(false, `${VISION_MAX_MOVES}手指しましたが、評価値が${goal}に届きませんでした`);

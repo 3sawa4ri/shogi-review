@@ -1,10 +1,14 @@
-// Android アプリ版（Capacitor）だけで使う機能。Web 版では何もしない。
+// Android アプリ版（Capacitor）と Windows 版（Electron）だけで使う機能。Web 版では何もしない。
 // - ファイルを「ダウンロード/局面復習帳」に保存する（アプリを消してもファイルは残る）
 // - 自動バックアップ: 局面が変わったら少し待って、同じファイルに上書きで書き出す
 import { store, onChange } from './store.js';
 
-// アプリ版の中で動いているか
-export const inApp = !!(globalThis.Capacitor && globalThis.Capacitor.isNativePlatform && globalThis.Capacitor.isNativePlatform());
+// アプリ版の中で動いているか（Android アプリ版か Windows 版）
+const inAndroid = !!(globalThis.Capacitor && globalThis.Capacitor.isNativePlatform && globalThis.Capacitor.isNativePlatform());
+const desktop = globalThis.desktopApp || null;
+export const inApp = inAndroid || !!desktop;
+// 画面に出す名前
+export const APP_KIND = desktop ? 'Windows版' : 'アプリ版';
 
 export const AUTO_NAME = '自動バックアップ.json';
 export const FOLDER = 'ダウンロード/局面復習帳';
@@ -12,6 +16,7 @@ export const FOLDER = 'ダウンロード/局面復習帳';
 // 文字列をダウンロードフォルダのファイルに保存する（overwrite なら同じ名前のファイルを上書き）
 export async function saveFile(name, text, overwrite = false) {
   if (!inApp) throw new Error('アプリ版でのみ使えます');
+  if (desktop) return desktop.save(name, text, overwrite);
   return self.Capacitor.nativePromise('Backup', 'save', { name, text, overwrite });
 }
 
@@ -62,7 +67,7 @@ export async function runBackup() {
 
 // 他のアプリから共有された画像を取り出す（File の配列）
 export async function takeNativeShared() {
-  if (!inApp) return [];
+  if (!inAndroid) return [];
   const r = await self.Capacitor.nativePromise('Share', 'take', {});
   return (r && r.files || []).map(f => {
     const bin = atob(f.data), u = new Uint8Array(bin.length);

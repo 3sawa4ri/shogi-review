@@ -1,0 +1,49 @@
+# Windows 版（desktop-app/）のインストーラーを作る。
+# main に入ったら、リリース「windows-app」の exe を新しいものに差し替える（利用者はそこからダウンロード）。
+# プルリクエストでは作れるかだけを確かめ、exe は Actions の成果物に置く。
+name: Windows版を作る
+
+on:
+  push:
+    branches: [main]
+    paths: ['index.html', 'manifest.webmanifest', 'sw.js', 'css/**', 'js/**', 'engine/**', 'templates/**', 'data/**', 'icons/**', 'desktop-app/**', '.github/workflows/windows-app.yml']
+  pull_request:
+    paths: ['desktop-app/**', '.github/workflows/windows-app.yml', 'js/native.js']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: 作る
+        working-directory: desktop-app
+        run: |
+          npm ci
+          npm run dist
+      - name: 成果物に置く
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-app
+          path: desktop-app/dist/*.exe
+      - name: リリースを差し替える（main のときだけ）
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER=$(sed -n "s/^const VER = '\(v[0-9]*\)';/\1/p" sw.js)
+          gh release delete windows-app --yes --cleanup-tag || true
+          gh release create windows-app desktop-app/dist/kyokumen-fukushucho-setup.exe \
+            --target "$GITHUB_SHA" --title "Windows版（$VER）" \
+            --notes "局面復習帳の Windows 版（$VER）。kyokumen-fukushucho-setup.exe をダウンロードして実行してください。新しい版も同じように上書きで入れられ、データは残ります。"

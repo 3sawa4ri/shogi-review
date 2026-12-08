@@ -1,0 +1,26 @@
+{
+  "name": "kyokumen-fukushucho-desktop",
+  "productName": "局面復習帳",
+  "version": "1.0.0",
+  "private": true,
+  "author": "3sawa4ri",
+  "description": "局面復習帳を Windows アプリにするための殻。Web 版（リポジトリ直下）はビルドなしのまま。",
+  "main": "main.cjs",
+  "scripts": {
+    "copy": "node copy-web.mjs",
+    "start": "npm run copy && electron .",
+    "dist": "npm run copy && electron-builder --win nsis --publish never"
+  },
+  "build": {
+    "appId": "io.github.sawa4ri.shogireview",
+    "productName": "局面復習帳",
+    "files": ["main.cjs", "preload.cjs", "www/**/*"],
+    "directories": { "output": "dist" },
+    "win": { "icon": "../icons/icon-512.png", "artifactName": "kyokumen-fukushucho-setup.${ext}" },
+    "nsis": { "oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true, "deleteAppDataOnUninstall": false, "shortcutName": "局面復習帳" }
+  },
+  "devDependencies": {
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0"
+  }
+}

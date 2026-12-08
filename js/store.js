@@ -37,7 +37,11 @@ async function tx(store, mode, fn) {
     const t = db.transaction(store, mode);
     const s = t.objectStore(store);
     let out;
-    Promise.resolve(fn(s)).then(v => { out = v; });
+    // 失敗したらトランザクションを取り消し、元のエラーをそのまま返す（黙って消さない）
+    Promise.resolve(fn(s)).then(v => { out = v; }, e => {
+      try { t.abort(); } catch (x) { /* すでに終わっている */ }
+      rej(e);
+    });
     t.oncomplete = () => res(out);
     t.onerror = () => rej(t.error);
     t.onabort = () => rej(t.error || new Error('保存できませんでした'));

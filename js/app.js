@@ -247,6 +247,7 @@ async function renderSettings() {
     ['threatMs', '逃れ: 相手の狙いを読む時間（ミリ秒）', 200, 10000, 100],
     ['tsumeMaxPly', '詰将棋: 探す最大手数', 3, 21, 2],
     ['tsumeTimeSec', '詰将棋: 制限時間（秒）', 3, 120, 1],
+    ['tsumeDeepSec', '詰みだけ読み直す: 制限時間（秒）', 10, 600, 10],
   ];
   main.innerHTML = `<div class="wrap">
     <header class="top"><h1>設定</h1></header>

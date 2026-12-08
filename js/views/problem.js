@@ -317,6 +317,7 @@ export async function renderProblem(root, id, { review = null } = {}) {
         <button class="b small" id="cpBod">BODをコピー</button>
         <button class="b small" id="edit">局面を直す</button>
         <button class="b small" id="re">解析し直す</button>
+        <button class="b small" id="reMate">詰みだけ読み直す</button>
         <button class="b small danger" id="del">削除</button>
       </div>
       <div id="imgWrap" style="margin-top:14px"></div>`;
@@ -354,6 +355,7 @@ export async function renderProblem(root, id, { review = null } = {}) {
     side.querySelector('#cpBod').addEventListener('click', () => copyText(Position.fromSFEN(p.sfen).toBOD(), 'BODをコピーしました'));
     side.querySelector('#edit').addEventListener('click', () => goto(`#edit/${p.id}`));
     side.querySelector('#re').addEventListener('click', async () => { await reanalyze(p.id); toast('解析し直しています'); goto('#inbox'); });
+    side.querySelector('#reMate').addEventListener('click', async () => { await reanalyze(p.id, true); toast('詰みだけを読み直しています'); goto('#inbox'); });
     let delArm = 0;
     side.querySelector('#del').addEventListener('click', async e => {
       if (!delArm || Date.now() - delArm > 4000) { delArm = Date.now(); e.target.textContent = 'もう一度押すと削除'; return; }

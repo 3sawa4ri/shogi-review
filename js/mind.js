@@ -73,7 +73,7 @@ export function randomQuote(quotes, rnd = Math.random) {
 // 出典の1行（著者『著書』 出典メモ）
 export function sourceLine(q) {
   const n = normalize(q);
-  return [n.author, n.book && `『${n.book}』`, n.source].filter(Boolean).join(' ');
+  return [n.author + (n.book ? `『${n.book}』` : ''), n.source].filter(Boolean).join(' ');
 }
 
 // 一度書いたことのある値を、使った回数の多い順に返す（入力候補に使う）

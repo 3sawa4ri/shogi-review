@@ -46,6 +46,40 @@ export function solve(sfen, maxPly = 15, timeLimitSec = 20) {
   }
 }
 
+// 詰みだけを読む（詰むとわかっている局面向け）。総当たりは使わず、速読み（df-pn）に時間をすべて使う。
+// まず maxPly 手以内の詰みを読み切り、見つかったら手数を2手ずつ縮められるだけ縮めてから木を作る。
+// 縮める読みに使うのは残り時間の半分まで（最短でない手順になることがある）
+export function solveDeep(sfen, maxPly = 31, timeLimitSec = 60) {
+  const ctx = newCtx(timeLimitSec);
+  ctx.exact = false;
+  let root;
+  try { root = Position.fromSFEN(sfen); } catch (e) { return { error: e.message }; }
+  try {
+    if (!quick(ctx, root, maxPly, true, INF)) return null;
+    const n = maxPly;
+    ctx.deadline = Infinity; // 詰みは証明済みなので、木は時間を気にせず作りきる
+    const tree = buildAtt(ctx, root, n, -1);
+    const solution = mainMoves(tree);
+    const len = solution.length;
+    return { len, answerJa: mainLine(tree).join(' ') + ` まで${len}手詰`, solution, variations: variations(tree), tree };
+  } catch (e) {
+    if (e instanceof Timeout) return { timeout: true };
+    throw e;
+  }
+}
+
+// 本手順の手（USI）の並び
+function mainMoves(nodes) {
+  const out = [];
+  while (nodes.length) {
+    out.push(nodes[0].m);
+    if (!nodes[0].d.length) break;
+    out.push(nodes[0].d[0].m);
+    nodes = nodes[0].d[0].a;
+  }
+  return out;
+}
+
 // 王手をかけたあと（玉方の手番）の局面で、まだ詰ませられるかを調べる（別の詰み手順の判定用）
 // 返り値: {len: 攻め方が指した手を含まない残り手数, d: 玉方ノードの配列（先頭が本手順）} / null / {timeout:true}
 export function solveDefense(sfen, maxPly = 15, timeLimitSec = 8, prevTo = -1) {
@@ -285,8 +319,12 @@ function buildAtt(ctx, pos, n, prevTo) {
   const nodes = [];
   kids.forEach(([m, q], i) => {
     if (!ok[i] && !quick(ctx, q, n - 1, false, ALT_BUDGET)) return;
-    nodes.push({ m: toUSI(m), j: pos.moveJa(m, prevTo), d: buildDef(ctx, q, n - 1, m.to) });
+    const d = buildDef(ctx, q, n - 1, m.to);
+    nodes.push({ m: toUSI(m), j: pos.moveJa(m, prevTo), d, len: 1 + (d.length ? d[0].n : 0) });
   });
+  // 短く詰む手を先頭（本手順）に。詰みだけを読むときは手数が揃っていないことがある
+  nodes.sort((a, b) => a.len - b.len);
+  for (const x of nodes) delete x.len;
   return nodes;
 }
 

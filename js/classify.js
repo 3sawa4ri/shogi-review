@@ -34,6 +34,7 @@ export const DEFAULTS = {
   visionMaxAbs: 3000,    // ビジョン: 形勢がこれ以上傾いていたら除く
   tsumeMaxPly: 15,       // 詰将棋の探索の最大手数
   tsumeTimeSec: 20,      // 詰将棋の探索の制限時間
+  tsumeDeepSec: 60,      // 「詰みだけ読み直す」の制限時間
 };
 
 let worker = null, seq = 0;
@@ -151,6 +152,17 @@ export async function classify(sfen, cfg = {}, onStep = () => {}) {
   if (vi) return { ...base, category: VISION[vi.kind].category, reason: vi.reason, answer: visionAnswer(vi.kind, view) };
 
   return { ...base, category: '分類なし', reason: 'どの条件にも当てはまりませんでした', answer: lineAnswer(pos, [top], top) };
+}
+
+// 詰みだけを読む（詰むとわかっている局面を、エンジンを使わず詰将棋ソルバーだけで読み直す）。
+// 見つかれば詰将棋の分類結果、見つからなければ {found: false}
+export async function findMate(sfen, cfg = {}) {
+  const c = { ...DEFAULTS, ...cfg };
+  const t = await solveInWorker(sfen, 31, c.tsumeDeepSec, { mode: 'deep' });
+  if (t && !t.timeout && !t.error) {
+    return { found: true, category: '詰将棋', reason: `王手の連続で${t.len}手で詰みます`, answer: { type: 'tree', ...t } };
+  }
+  return { found: false, timeout: !!(t && t.timeout), sec: c.tsumeDeepSec };
 }
 
 function lineView(pos, l) {

@@ -10,7 +10,7 @@
 import { inApp, takeNativeShared } from './native.js';
 import { store, addPosition, updatePosition, newId, emit } from './store.js';
 import { read, learn, seedTemplates } from './recognize/reader.js';
-import { classify, DEFAULTS } from './classify.js';
+import { classify, findMate, DEFAULTS } from './classify.js';
 import { engine } from './engine.js';
 import { visionCheck, visionAnswer, VISION } from './vision.js';
 import { Position } from './shogi.js';
@@ -140,8 +140,9 @@ export async function addManual(sfen) {
   return p;
 }
 
-export async function reanalyze(id) {
-  await updatePosition(id, { status: 'queued' });
+// 解析し直す。deep なら詰みだけを読む（エンジンは使わず、ほかの解析結果はそのまま）
+export async function reanalyze(id, deep = false) {
+  await updatePosition(id, { status: 'queued', deepTsume: deep });
   runQueue();
 }
 
@@ -159,6 +160,24 @@ export async function runQueue() {
       progress.id = p.id;
       await updatePosition(p.id, { status: 'analyzing' });
       const s = await getSettings();
+      if (p.deepTsume) {
+        progress.step = '詰みだけを読んでいます'; emit('progress', progress);
+        try {
+          const r = await findMate(p.sfen, s.classify);
+          const base = (p.reason || '').replace(/（詰みだけ読み直し:[^）]*）$/, '');
+          if (r.found) {
+            const keep = p.manualCategory ? { category: p.category } : { category: r.category };
+            await updatePosition(p.id, { ...keep, status: 'ready', deepTsume: false, reason: r.reason, answer: r.answer, error: '', ...(p.analysis ? { analysis: { ...p.analysis, autoCategory: r.category } } : {}) });
+          } else {
+            const why = r.timeout ? `${r.sec}秒では詰みを見つけられませんでした` : '王手の連続で詰む手順は見つかりませんでした';
+            await updatePosition(p.id, { status: p.analysis ? 'ready' : 'error', deepTsume: false, reason: `${base}（詰みだけ読み直し: ${why}）`, error: p.analysis ? '' : why });
+          }
+        } catch (e) {
+          console.error(e);
+          await updatePosition(p.id, { status: p.analysis ? 'ready' : 'error', deepTsume: false, error: p.analysis ? '' : (e.message || String(e)) });
+        }
+        continue;
+      }
       try {
         await engine.init(step => { progress.step = step; emit('progress', progress); });
         const r = await classify(p.sfen, s.classify, step => { progress.step = step; emit('progress', progress); });

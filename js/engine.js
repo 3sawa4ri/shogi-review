@@ -19,6 +19,7 @@ class Engine {
     this.loading = null;
     this.queue = Promise.resolve();
     this.listener = null;
+    this.stale = false; // 時間切れの探索がまだ終わっていない（遅れて来る bestmove を捨てる）
     this.name = '';
     this.options = { Threads: 1, USI_Hash: 64 };
     this.status = 'idle'; // idle | loading | ready | error
@@ -104,18 +105,25 @@ class Engine {
 
   async _analyze(sfen, multipv, movetimeMs) {
     await this.init();
+    // 前の解析が時間切れなら、止めて遅れて来る bestmove を受け流してから始める（次の解析の結果と混ざらないように）
+    if (this.stale) {
+      this.stale = false;
+      await this._command(['stop'], l => l.startsWith('bestmove'), 5000).catch(() => {});
+    }
     const byDepth = new Map(), latest = new Map();
     this.mod.postMessage(`setoption name MultiPV value ${multipv}`);
     this.mod.postMessage('usinewgame');
     this.mod.postMessage(`position sfen ${sfen}`);
-    await this._command([`go movetime ${movetimeMs}`], l => l.startsWith('bestmove'), movetimeMs + 30000, l => {
+    const onInfo = l => {
       if (!l.startsWith('info') || !l.includes(' pv ') || !l.includes(' score ')) return;
       const d = parseInfo(l);
       if (!d) return;
       if (!byDepth.has(d.depth)) byDepth.set(d.depth, new Map());
       byDepth.get(d.depth).set(d.multipv, d);
       latest.set(d.multipv, d);
-    });
+    };
+    await this._command([`go movetime ${movetimeMs}`], l => l.startsWith('bestmove'), movetimeMs + 30000, onInfo)
+      .catch(e => { this.stale = true; throw e; });
     // 候補手がそろっている最も深い反復の結果を使う
     // 同じ深さで候補手がそろっていて、手の重複がない反復のうち最も深いものを使う
     const want = latest.size;

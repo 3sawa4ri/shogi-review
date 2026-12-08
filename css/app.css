@@ -126,14 +126,14 @@ dl.meta dt{color:var(--sub)}dl.meta dd{margin:0}
 /* 正方形に近い画面（Titan2 など）: 持ち駒を盤の左右に縦に並べ、盤と持ち駒が一度に見えるようにする */
 @media(max-width:600px) and (min-aspect-ratio:3/4){
   .stage{display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"h1 co ." "h1 bd h0";column-gap:4px;max-width:min(480px,calc((100svh - 92px) / 1.1 + 84px))}
-  .stage>.hand{flex-direction:column;flex-wrap:nowrap;justify-content:flex-start;width:38px;min-height:0;padding:0;gap:0}
+  .stage>.hand{flex-direction:column;flex-wrap:nowrap;align-items:center;justify-content:flex-start;min-height:0;padding:0;gap:2px}
   .stage>.hand[data-side="1"]{grid-area:h1;align-self:start}
   .stage>.hand[data-side="0"]{grid-area:h0;align-self:end}
   .stage>.hand[data-side="0"] .lab{order:1}
-  .stage>.hand .lab{margin:0;font-size:11px;line-height:1.2;text-align:center;white-space:normal}
+  .stage>.hand .lab{margin:0;font-size:11px;line-height:1.2;text-align:center;white-space:nowrap}
   .stage>.coord{grid-area:co}
   .stage>.board{grid-area:bd;align-self:start}
-  .stage .hp{width:36px;height:36px}
+  .stage .hp{font-size:16px;width:2.2em;height:2.2em}.stage .hp .pc{font-size:1em}.stage .hp b{font-size:.75em}
 }
 @media(prefers-reduced-motion:reduce){.stage,.prog i,.toast{transition:none}}
 

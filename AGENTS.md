@@ -35,6 +35,7 @@
 | js/recognize/reader.js | 画像から盤・駒・持ち駒・手番を読む（種類ごとの設定は PROFILES） |
 | js/recognize/img.js | 画像処理の部品（射影変換、色、連結成分など） |
 | js/store.js / js/srs.js / js/util.js | 端末内の保存（IndexedDB）、復習の間隔、小物 |
+| js/kifu.js / js/views/kifu.js | 棋譜（KIF / CSA）の読み込みと、棋譜から問題をつくる画面 |
 | js/sync.js | 端末どうしの同期（GitHub の非公開リポジトリの JSON 1つと合わせる） |
 | tools/check.mjs | 確認テスト |
 

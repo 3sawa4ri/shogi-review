@@ -40,9 +40,12 @@ export async function imageURL(imageId) {
   return u;
 }
 
+// 一度でも使ったタグをすべて返す（局面とマインドセットの両方から）
 export async function allTags() {
   const set = new Map();
   for (const p of await store.all('positions')) for (const t of p.tags || []) set.set(t, (set.get(t) || 0) + 1);
+  const qs = await store.kvGet('quotes', []);
+  for (const q of Array.isArray(qs) ? qs : []) for (const t of q.tags || []) set.set(t, (set.get(t) || 0) + 1);
   return [...set.keys()].sort((a, b) => a.localeCompare(b, 'ja'));
 }
 

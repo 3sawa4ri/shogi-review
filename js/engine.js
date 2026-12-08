@@ -30,7 +30,13 @@ class Engine {
     return typeof SharedArrayBuffer !== 'undefined' && self.crossOriginIsolated !== false;
   }
 
-  setOptions(o) { Object.assign(this.options, o); if (this.mod) this._applyOptions(); }
+  // 設定を変える。読み込み済みなら、解析の合間に（順番待ちに並べて）エンジンへ伝える
+  setOptions(o) {
+    Object.assign(this.options, o);
+    if (!this.mod) return;
+    const job = this.queue.then(async () => { await this._applyOptions(); await this._command(['isready'], l => l === 'readyok', 60000); });
+    this.queue = job.catch(() => {});
+  }
 
   async init(onProgress = () => {}) {
     if (this.mod) return this;
@@ -64,7 +70,7 @@ class Engine {
         mod.postMessage('setoption name BookFile value no_book');
         mod.postMessage('setoption name NetworkDelay value 0');
         mod.postMessage('setoption name NetworkDelay2 value 0');
-        this._applyOptions();
+        await this._applyOptions();
         await this._command(['isready'], l => l === 'readyok', 60000);
         this.status = 'ready';
         onProgress('準備ができました');
@@ -79,7 +85,21 @@ class Engine {
     return this.loading;
   }
 
-  _applyOptions() {
+  // スレッドの入れ物（Web Worker）を先に用意しておく。
+  // エンジンの本体は画面と同じスレッドで動くため、足りないままスレッド数を増やすと、
+  // 新しい Worker の読み込みを待ちながら画面ごと止まってしまう（マルチスレッドで動かない原因）。
+  // 名前は engine/yaneuraou.tsuyou.js（Emscripten）の中のもの: R=空きの Worker、Ga=1つ作る、Ua=読み込みを待つ
+  async _growPool(n) {
+    const P = this.mod && this.mod.PThread;
+    if (!P || !Array.isArray(P.R) || typeof P.Ga !== 'function' || typeof P.Ua !== 'function') return;
+    const jobs = [];
+    while (P.R.length < n) { P.Ga(); jobs.push(P.Ua(P.R[P.R.length - 1])); }
+    await Promise.all(jobs);
+  }
+
+  async _applyOptions() {
+    // 探索スレッドの数＋予備2つ分の空きを用意してから伝える
+    await this._growPool((+this.options.Threads || 1) + 2);
     for (const [k, v] of Object.entries(this.options)) this.mod.postMessage(`setoption name ${k} value ${v}`);
   }
 

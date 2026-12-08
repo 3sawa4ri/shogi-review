@@ -86,6 +86,12 @@ textarea{width:100%;min-height:90px;font:14px/1.5 ui-monospace,monospace}
 .list img.thumb{width:48px;height:48px;object-fit:cover;border-radius:6px;background:var(--soft)}
 .list .t{font-weight:500}.list .s{color:var(--sub);font-size:13px}
 .list .r{font-size:13px;white-space:nowrap;text-align:right}
+/* 一覧のまとめてタグ付け: 選んだ行に印 */
+.card.bulk{position:sticky;top:0;z-index:5}
+.list.picking>li>a{position:relative;padding-left:34px}
+.list.picking>li>a::before{content:"";position:absolute;left:6px;top:50%;width:18px;height:18px;margin-top:-9px;border:2px solid var(--sub);border-radius:4px}
+.list.picking>li.sel>a{background:var(--soft)}
+.list.picking>li.sel>a::before{background:var(--acc);border-color:var(--acc);box-shadow:inset 0 0 0 3px var(--card)}
 .cat{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;font-weight:700;background:var(--soft);color:var(--ink);white-space:nowrap}
 .cat.c0{background:#c8281a;color:#fff}.cat.c1{background:#7a3fb0;color:#fff}.cat.c2{background:#1f6fb2;color:#fff}.cat.c3{background:#1f7a4a;color:#fff}.cat.c4{background:#b07a12;color:#fff}.cat.c5{background:#0e7c86;color:#fff}.cat.c6{background:#b5402a;color:#fff}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
@@ -155,3 +161,6 @@ a.mindcard{display:block;margin:12px 0 4px;padding:12px 14px;border:1px solid va
 a.mindcard .quote{margin:6px 0}
 a.mindcard .more{display:block;text-align:right}
 .chips.seg{margin:0 0 10px}.chips.seg a{text-decoration:none}
+/* 棋譜解析: チェックの行 */
+label.chk{display:flex;align-items:center;gap:8px;min-height:40px;font-size:15px;cursor:pointer}
+label.chk input{width:20px;height:20px;accent-color:var(--acc)}

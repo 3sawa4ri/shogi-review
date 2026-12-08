@@ -1,5 +1,5 @@
 // 画面の切り替えと、ホーム・取り込み・一覧・復習・設定の各画面
-import { store, onChange, addPosition } from './store.js';
+import { store, onChange, addPosition, updatePosition } from './store.js';
 import { init, addImages, getSettings, saveSettings, progress, runQueue, takeShared } from './pipeline.js';
 import { CATEGORIES, DEFAULTS } from './classify.js';
 import { PROFILES, clearCache } from './recognize/reader.js';
@@ -8,6 +8,7 @@ import { isDue, dueLabel } from './srs.js';
 import { renderProblem } from './views/problem.js';
 import { renderEditor } from './views/editor.js';
 import { renderMind, quoteHTML, listSwitch } from './views/mind.js';
+import { renderKifu } from './views/kifu.js';
 import { loadQuotes, saveQuotes, randomQuote } from './mind.js';
 import { esc, catBadge, toast, imageURL, allTags, goto, ls } from './util.js';
 import { inApp, APP_KIND, saveFile, startAutoBackup, runBackup, backupSoon, AUTO_NAME, FOLDER } from './native.js';
@@ -46,7 +47,7 @@ async function route() {
   const q = new URLSearchParams(qs || '');
   const [name, arg] = path.split('/');
   document.querySelectorAll('nav.tabs a').forEach(a => {
-    const on = a.dataset.tab === ({ edit: 'inbox', new: 'inbox', p: 'list', mind: 'list' }[name] || name);
+    const on = a.dataset.tab === ({ edit: 'inbox', new: 'inbox', kifu: 'inbox', p: 'list', mind: 'list' }[name] || name);
     a.classList.toggle('on', on);
     // 読み上げ機能向けに、今いる画面のタブを伝える
     if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
@@ -61,6 +62,7 @@ async function route() {
     else if (name === 'review') await renderReview(q);
     else if (name === 'settings') await renderSettings();
     else if (name === 'mind') await renderMind(main, arg, q);
+    else if (name === 'kifu') cleanup = await renderKifu(main);
     else await renderHome();
   } catch (e) {
     console.error(e);
@@ -121,6 +123,7 @@ async function renderInbox() {
     <div class="btns">
       <label class="b pri"><input type="file" id="files" accept="image/*" multiple hidden>画像を選ぶ</label>
       <a class="b" href="#new" style="text-decoration:none">手で入力する</a>
+      <a class="b" href="#kifu" style="text-decoration:none">棋譜から問題をつくる</a>
     </div>
     <p class="note">アプリの「シェアする」からこのアプリを選んでも取り込めます。そのときは、ここで選んだ種類で読み取ります。</p>
     <div id="prog"></div>
@@ -175,6 +178,13 @@ async function renderList(q) {
     <div class="btns" style="margin:10px 0">
       <select id="tag" aria-label="タグで絞り込む"><option value="">タグ: すべて</option>${tags.map(t => `<option${t === tag ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>
       <a class="b small" style="text-decoration:none" href="#review?${new URLSearchParams({ ...(cat ? { c: cat } : {}), ...(tag ? { t: tag } : {}) })}">この条件で復習</a>
+      ${shown.length ? '<button class="b small" id="pick" aria-pressed="false">まとめてタグ付け</button>' : ''}
+    </div>
+    <div class="card bulk hidden" id="bulk">
+      <div class="btns"><span id="bulkN" class="sub">0件を選択中</span><button class="b small" id="bulkAll">表示中をすべて選ぶ</button><button class="b small" id="bulkNone">選択を外す</button></div>
+      <div class="btns" style="margin-top:8px"><input type="text" id="bulkTag" list="bulkTags" placeholder="タグ" style="flex:1;min-width:0" autocomplete="off"><datalist id="bulkTags">${tags.map(t => `<option value="${esc(t)}">`).join('')}</datalist><button class="b small pri" id="bulkAdd">付ける</button><button class="b small" id="bulkDel">外す</button></div>
+      ${tags.length ? `<div class="chips" id="bulkPick" style="margin-top:8px">${tags.map(t => `<button class="chip" data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : ''}
+      <p class="note">一覧の行を押すと選べます。終わったら「まとめてタグ付け」をもう一度押します。</p>
     </div>
     <ul class="list" id="ul">${shown.length ? '' : '<li class="sub" style="padding:12px 4px">該当する局面はありません</li>'}</ul></div>`;
   main.querySelector('#tag').addEventListener('change', e => goto(href(cat, e.target.value)));
@@ -192,14 +202,63 @@ async function renderList(q) {
   };
   more.addEventListener('click', page);
   await page();
+  if (shown.length) bindBulk(shown);
+}
+
+// 一覧からまとめてタグを付け外しする
+function bindBulk(shown) {
+  const $ = s => main.querySelector(s);
+  const ul = $('#ul'), sel = new Set();
+  let picking = false;
+  const mark = () => {
+    for (const li of ul.children) if (li.dataset.id) { const on = sel.has(li.dataset.id); li.classList.toggle('sel', on); if (picking) li.firstElementChild.setAttribute('aria-pressed', on); else li.firstElementChild.removeAttribute('aria-pressed'); }
+    $('#bulkN').textContent = `${sel.size}件を選択中`;
+  };
+  $('#pick').addEventListener('click', e => {
+    picking = !picking;
+    e.target.classList.toggle('pri', picking); e.target.setAttribute('aria-pressed', picking);
+    $('#bulk').classList.toggle('hidden', !picking); ul.classList.toggle('picking', picking);
+    if (!picking) sel.clear();
+    mark();
+  });
+  ul.addEventListener('click', e => {
+    if (!picking) return;
+    const li = e.target.closest('li[data-id]'); if (!li) return;
+    e.preventDefault();
+    if (sel.has(li.dataset.id)) sel.delete(li.dataset.id); else sel.add(li.dataset.id);
+    mark();
+  });
+  $('#bulkAll').addEventListener('click', () => { for (const p of shown) sel.add(p.id); mark(); });
+  $('#bulkNone').addEventListener('click', () => { sel.clear(); mark(); });
+  const pickBox = $('#bulkPick');
+  if (pickBox) pickBox.addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (b) $('#bulkTag').value = b.dataset.t; });
+  const apply = async on => {
+    const t = $('#bulkTag').value.trim();
+    if (!t) { toast('タグを入力するか選んでください'); return; }
+    if (!sel.size) { toast('一覧から局面を選んでください'); return; }
+    let n = 0;
+    for (const id of sel) {
+      const p = shown.find(x => x.id === id); if (!p) continue;
+      if (on === (p.tags || []).includes(t)) continue;
+      const next = await updatePosition(id, { tags: on ? [...(p.tags || []), t] : (p.tags || []).filter(x => x !== t) });
+      if (next) { p.tags = next.tags; n++; }
+      const tg = ul.querySelector(`li[data-id="${CSS.escape(id)}"] .tg`);
+      if (tg) tg.textContent = (p.tags || []).join('・');
+    }
+    toast(on ? `${n}件に「${t}」を付けました` : `${n}件から「${t}」を外しました`);
+  };
+  $('#bulkAdd').addEventListener('click', () => apply(true));
+  $('#bulkDel').addEventListener('click', () => apply(false));
+  $('#bulkTag').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); apply(true); } });
 }
 
 // 一覧の1行を作って足す
 async function listItem(ul, p) {
   const li = document.createElement('li');
+  li.dataset.id = p.id;
   const thumb = p.imageId ? await imageURL(p.imageId) : '';
   const [dl, dc] = dueLabel(p);
-  li.innerHTML = `<a href="#p/${p.id}">${thumb ? `<img class="thumb" src="${thumb}" alt="">` : '<span class="thumb"></span>'}<span><span class="t">${catBadge(p.category)} ${esc((p.tags || []).join('・'))}</span><br><span class="s">${esc(p.reason || '')}</span></span><span class="r${dc ? ' due' : ''}" style="${dc ? 'color:var(--shu);font-weight:700' : ''}">${esc(dl)}<br><span class="s">${(p.history || []).slice(-5).map(x => x.ok ? '○' : '×').join('')}</span></span></a>`;
+  li.innerHTML = `<a href="#p/${p.id}">${thumb ? `<img class="thumb" src="${thumb}" alt="">` : '<span class="thumb"></span>'}<span><span class="t">${catBadge(p.category)} <span class="tg">${esc((p.tags || []).join('・'))}</span></span><br><span class="s">${esc(p.reason || '')}</span></span><span class="r${dc ? ' due' : ''}" style="${dc ? 'color:var(--shu);font-weight:700' : ''}">${esc(dl)}<br><span class="s">${(p.history || []).slice(-5).map(x => x.ok ? '○' : '×').join('')}</span></span></a>`;
   ul.appendChild(li);
 }
 

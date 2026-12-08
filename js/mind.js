@@ -1,5 +1,5 @@
 // マインドセット（名言集）のデータ。端末内の kv（キー quotes）に配列で保存する。リポジトリには同梱しない
-// 名言 {id, text, source, note, cats:[分類], tags:[タグ], pids:[局面ID], createdAt, updatedAt}
+// 名言 {id, text, author:著者名, book:著書名, source:出典メモ（ページ・対局など）, note, cats:[分類], tags:[タグ], pids:[局面ID], createdAt, updatedAt}
 import { store, newId, emit, markDeleted } from './store.js';
 
 const KEY = 'quotes';
@@ -46,7 +46,7 @@ export async function linkQuote(id, pid, on) {
 
 // 欠けている項目を補う
 export function normalize(q) {
-  return { text: '', source: '', note: '', cats: [], tags: [], pids: [], ...q };
+  return { text: '', author: '', book: '', source: '', note: '', cats: [], tags: [], pids: [], ...q };
 }
 
 // 局面に一番近い名言を1つ選ぶ: この局面 → 同じタグ → 同じ分類 → 全体
@@ -68,4 +68,20 @@ export function pickFor(p, quotes, rnd = Math.random) {
 export function randomQuote(quotes, rnd = Math.random) {
   const qs = quotes.map(normalize).filter(q => q.text.trim());
   return qs.length ? qs[Math.floor(rnd() * qs.length) % qs.length] : null;
+}
+
+// 出典の1行（著者『著書』 出典メモ）
+export function sourceLine(q) {
+  const n = normalize(q);
+  return [n.author, n.book && `『${n.book}』`, n.source].filter(Boolean).join(' ');
+}
+
+// 一度書いたことのある値を、使った回数の多い順に返す（入力候補に使う）
+export function usedValues(quotes, key) {
+  const m = new Map();
+  for (const q of quotes) {
+    const v = q[key];
+    for (const x of Array.isArray(v) ? v : [v]) if (typeof x === 'string' && x.trim()) m.set(x.trim(), (m.get(x.trim()) || 0) + 1);
+  }
+  return [...m.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'ja')).map(e => e[0]);
 }

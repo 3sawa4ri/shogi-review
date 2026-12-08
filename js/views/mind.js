@@ -1,13 +1,13 @@
 // マインドセットの画面（名言の一覧・追加・編集）
 import { store } from '../store.js';
 import { CATEGORIES } from '../classify.js';
-import { loadQuotes, putQuote, deleteQuote, normalize } from '../mind.js';
+import { loadQuotes, putQuote, deleteQuote, normalize, sourceLine, usedValues } from '../mind.js';
 import { esc, toast, allTags, goto } from '../util.js';
 
 // 名言1件の表示（ホーム・問題画面で共通）
 export function quoteHTML(q, { small = false } = {}) {
   if (!q) return '';
-  return `<figure class="quote${small ? ' small' : ''}"><blockquote>${esc(q.text)}</blockquote>${q.source ? `<figcaption>— ${esc(q.source)}</figcaption>` : ''}</figure>`;
+  return `<figure class="quote${small ? ' small' : ''}"><blockquote>${esc(q.text)}</blockquote>${sourceLine(q) ? `<figcaption>— ${esc(sourceLine(q))}</figcaption>` : ''}</figure>`;
 }
 
 // 一覧タブの切り替え（問題／マインドセット）
@@ -30,7 +30,7 @@ export async function renderMind(root, arg, q) {
     ${listSwitch('mind')}
     <p class="sub">将棋や勝負についての言葉を集めて、分類・タグ・局面に紐づけます。解いた直後と、ホームにランダムで1つ出ます。この端末の中だけに保存されます。</p>
     <div class="btns"><button class="b pri" id="add">言葉を追加</button></div>
-    <ul class="list" style="margin-top:12px">${list.length ? list.map(x => `<li><a href="#mind/${esc(x.id)}" style="grid-template-columns:minmax(0,1fr) auto"><span><span class="t">${esc(x.text)}</span><br><span class="s">${esc(x.source ? '— ' + x.source : '出典なし')}・${esc(linkLabel(x))}</span></span><span class="r">直す</span></a></li>`).join('')
+    <ul class="list" style="margin-top:12px">${list.length ? list.map(x => `<li><a href="#mind/${esc(x.id)}" style="grid-template-columns:minmax(0,1fr) auto"><span><span class="t">${esc(x.text)}</span><br><span class="s">${esc(sourceLine(x) ? '— ' + sourceLine(x) : '出典なし')}・${esc(linkLabel(x))}</span></span><span class="r">直す</span></a></li>`).join('')
       : '<li class="sub" style="padding:12px 4px">まだありません。本や対局で心に残った言葉を、出典つきで短く書き留めてください。</li>'}</ul>
   </div>`;
   root.querySelector('#add').addEventListener('click', () => goto('#mind/new'));
@@ -42,18 +42,23 @@ async function renderEdit(root, id, pid) {
   if (id && !cur) { root.innerHTML = '<div class="wrap"><p>この言葉は見つかりませんでした。</p><p><a href="#mind">マインドセットへ</a></p></div>'; return; }
   const q = normalize(cur || { pids: pid ? [pid] : [] });
   const tags = await allTags();
+  const opts = (id, vals) => `<datalist id="${id}">${vals.map(v => `<option value="${esc(v)}">`).join('')}</datalist>`;
+  const tagChip = (t, on) => `<button class="chip${on ? ' on' : ''}" data-t="${esc(t)}" aria-pressed="${on}">${esc(t)}</button>`;
   const positions = (await Promise.all(q.pids.map(x => store.get('positions', x)))).filter(Boolean);
   root.innerHTML = `<div class="wrap">
     <header class="top"><h1>${cur ? '言葉を直す' : '言葉を追加'}</h1></header>
     <div class="field"><label for="qt">言葉</label><textarea id="qt" style="font:700 17px/1.6 var(--mincho)" placeholder="例: 自分の手を信じる">${esc(q.text)}</textarea></div>
-    <div class="field"><label for="qs">出典（人・本・対局など）</label><input type="text" id="qs" value="${esc(q.source)}" placeholder="例: 〇〇『△△』p.12"></div>
+    <div class="field"><label for="qa">著者名</label><input type="text" id="qa" list="qaList" value="${esc(q.author)}" placeholder="例: 羽生善治" autocomplete="off">${opts('qaList', usedValues(list, 'author'))}</div>
+    <div class="field"><label for="qb">著書名</label><input type="text" id="qb" list="qbList" value="${esc(q.book)}" placeholder="例: 決断力" autocomplete="off">${opts('qbList', usedValues(list, 'book'))}</div>
+    <div class="field"><label for="qs">出典メモ（ページ・対局・場面など）</label><input type="text" id="qs" list="qsList" value="${esc(q.source)}" placeholder="例: p.12" autocomplete="off">${opts('qsList', usedValues(list, 'source'))}</div>
     <div class="field"><label for="qn">自分のメモ（どんな場面で思い出したいか）</label><textarea id="qn" style="font-family:var(--sans);font-size:15px">${esc(q.note)}</textarea></div>
     <h2>どの問題で出すか</h2>
     <p class="sub">何も選ばなければ、すべての問題で出る候補になります。</p>
     <h3>分類</h3>
     <div class="chips" id="cats">${CATEGORIES.map(c => `<button class="chip${q.cats.includes(c) ? ' on' : ''}" data-c="${esc(c)}" aria-pressed="${q.cats.includes(c)}">${esc(c)}</button>`).join('')}</div>
     <h3>タグ</h3>
-    <div class="chips" id="tags">${[...new Set([...tags, ...q.tags])].map(t => `<button class="chip${q.tags.includes(t) ? ' on' : ''}" data-t="${esc(t)}" aria-pressed="${q.tags.includes(t)}">${esc(t)}</button>`).join('') || '<span class="sub">局面にタグをつけると、ここで選べます</span>'}</div>
+    <div class="chips" id="tags">${[...new Set([...q.tags, ...tags])].map(t => tagChip(t, q.tags.includes(t))).join('')}</div>
+    <div class="btns" style="margin-top:8px"><input type="text" id="tagIn" list="tagList" placeholder="新しいタグ" style="flex:1;min-width:0" autocomplete="off">${opts('tagList', tags)}<button class="b small" id="tagAdd">追加</button></div>
     ${positions.length ? `<h3>局面</h3><ul class="list">${positions.map(p => `<li><a href="#p/${esc(p.id)}" style="grid-template-columns:minmax(0,1fr) auto"><span><span class="t">${esc(p.category || '')}</span><br><span class="s">${esc(p.reason || '')}</span></span><span class="r">開く</span></a></li>`).join('')}</ul><p class="note">局面の紐づけは、問題画面の「この局面の言葉」で外せます。</p>` : ''}
     <div class="btns" style="margin-top:18px">
       <button class="b pri" id="save">保存</button>
@@ -68,11 +73,23 @@ async function renderEdit(root, id, pid) {
   });
   toggle($('#cats'), 'data-c');
   toggle($('#tags'), 'data-t');
+  // 新しいタグを足す（すでにあれば選んだ状態にする）
+  const addTag = () => {
+    const v = $('#tagIn').value.trim();
+    if (!v) return;
+    const old = [...root.querySelectorAll('#tags [data-t]')].find(b => b.dataset.t === v);
+    if (old) { old.classList.add('on'); old.setAttribute('aria-pressed', 'true'); }
+    else $('#tags').insertAdjacentHTML('afterbegin', tagChip(v, true));
+    $('#tagIn').value = '';
+  };
+  $('#tagAdd').addEventListener('click', addTag);
+  $('#tagIn').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addTag(); } });
   $('#save').addEventListener('click', async () => {
+    addTag(); // 入力欄に残ったタグも足す
     const text = $('#qt').value.trim();
     if (!text) { toast('言葉を入力してください'); return; }
     await putQuote({
-      ...(cur ? { id: cur.id } : {}), text, source: $('#qs').value.trim(), note: $('#qn').value.trim(),
+      ...(cur ? { id: cur.id } : {}), text, author: $('#qa').value.trim(), book: $('#qb').value.trim(), source: $('#qs').value.trim(), note: $('#qn').value.trim(),
       cats: [...root.querySelectorAll('#cats .on')].map(b => b.dataset.c),
       tags: [...root.querySelectorAll('#tags .on')].map(b => b.dataset.t),
       pids: q.pids,

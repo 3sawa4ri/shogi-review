@@ -292,3 +292,31 @@ Android Studio で `android-app/android` を開き、スマホを USB（また�
 同期のたびにリポジトリにコミットが残る。GitHub で `shogi-lab-sync.json` → History から戻したい版を開き、
 Raw をファイルに保存して、設定の「読み込む」で選ぶ（同期ファイルはバックアップと同じ形なので読み込める。
 端末にあるほうが記録が新しい局面はそのまま残る）。
+
+## Windows 版（2026-12-08〜）
+
+### なぜ作ったか
+PC でも Chrome の保存領域に頼らず、スマホのアプリ版と同じように使うため。データは同期（上の「端末どうしの同期」）でスマホとそろえる。
+
+### しくみ
+- `desktop-app/` に Electron の殻。`copy-web.mjs` がリポジトリ直下の Web 版を `www/` に写して中に入れる（中身は変えない）
+- `main.cjs` が `app://local/` から www/ を配信し、エンジンに要るクロスオリジン分離のヘッダー（COOP / COEP）を付ける。Service Worker は使わない（`js/native.js` の `inApp` が真になる）
+- データ（IndexedDB）は `%APPDATA%\局面復習帳` に入る。Chrome とは別で、アンインストールしても消さない設定
+- `preload.cjs` が `window.desktopApp.save()` を渡し、書き出しと自動バックアップは「ダウンロード\局面復習帳」に保存（Android と同じ動き）
+- 設定のバージョン欄は「Windows版（番号）」。番号は sw.js の VER
+- アプリの外へのリンクはふだんのブラウザで開く
+
+### 配り方
+- GitHub Actions（`.github/workflows/windows-app.yml`）が windows-latest でインストーラーを作る
+- main に Web 版や desktop-app/ の変更が入るたびに、リリース「windows-app」の exe を差し替える。
+  ダウンロード先はいつも同じ: https://github.com/3sawa4ri/shogi-review/releases/download/windows-app/kyokumen-fukushucho-setup.exe
+- 署名していないので、初回は「Windows によって PC が保護されました」→「詳細情報」→「実行」が要る
+- 新しい版は、同じ exe を入れ直すだけ（データは残る）
+
+### 手元で動かす
+```
+cd desktop-app
+npm install
+npm start          # Web 版を写して起動
+npm run dist       # インストーラーを dist/ に作る（Windows の PC で）
+```

@@ -10,7 +10,7 @@ import { renderEditor } from './views/editor.js';
 import { renderMind, quoteHTML, listSwitch } from './views/mind.js';
 import { loadQuotes, saveQuotes, randomQuote } from './mind.js';
 import { esc, catBadge, toast, imageURL, allTags, goto, ls } from './util.js';
-import { inApp, saveFile, startAutoBackup, runBackup, backupSoon, AUTO_NAME, FOLDER } from './native.js';
+import { inApp, APP_KIND, saveFile, startAutoBackup, runBackup, backupSoon, AUTO_NAME, FOLDER } from './native.js';
 import { syncNow, startSync, getSyncConfig, setSyncConfig, syncState, testRepo } from './sync.js';
 
 const main = document.getElementById('main');
@@ -373,7 +373,7 @@ function bindSync() {
 // 今のバージョンを Service Worker に問い合わせて表示する
 function showVersion() {
   const el = main.querySelector('#ver');
-  if (el && inApp) { appVersion().then(v => { el.textContent = `アプリ版（${v}）`; }); return; }
+  if (el && inApp) { appVersion().then(v => { el.textContent = `${APP_KIND}（${v}）`; }); return; }
   const sw = 'serviceWorker' in navigator && navigator.serviceWorker.controller;
   if (!el) return;
   if (!sw) { el.textContent = '不明（ページを再読み込みしてください）'; return; }
@@ -523,7 +523,7 @@ async function boot() {
   await init();
   await seedLegacy();
   startAutoBackup(() => backupData(false));
-  startSync(inApp ? 'アプリ版' : 'Web版');
+  startSync(inApp ? APP_KIND : 'Web版');
   window.addEventListener('hashchange', route);
   onChange(kind => {
     if (kind === 'progress') { showProgress(); const e = document.getElementById('eng'); if (e) e.innerHTML = engineLine(); }

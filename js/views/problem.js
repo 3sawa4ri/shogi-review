@@ -33,7 +33,7 @@ export async function renderProblem(root, id, { review = null } = {}) {
     </div></div>`;
   const $ = s => root.querySelector(s);
   const view = new BoardView($('#stage'));
-  let pos, node, practice = false, recorded = false, done = false, busy = false, timer = null, vis = null;
+  let pos, node, practice = false, recorded = false, done = false, busy = false, timer = null, vis = null, learned = false, work = null;
   let mode = ls.get('tq-mode', 'main');
   const input = new MoveInput(view, m => submit(m));
 
@@ -44,8 +44,10 @@ export async function renderProblem(root, id, { review = null } = {}) {
     pos = Position.fromSFEN(p.sfen);
     view.last = -1; view.sel = null;
     view.set(pos);
-    node = p.answer && p.answer.type === 'tree' ? p.answer.tree : null;
-    practice = false; done = false; busy = false; vis = null;
+    // 解く途中で見つかった詰み手順を書き足す答えの写し（詰ませたら保存する）
+    work = p.answer && p.answer.type === 'tree' ? structuredClone(p.answer) : null;
+    node = work ? work.tree : null;
+    practice = false; done = false; busy = false; vis = null; learned = false;
     $('#ans').classList.add('hidden');
     $('#quote').innerHTML = '';
     $('#modeBox').classList.toggle('hidden', !node);
@@ -104,9 +106,18 @@ export async function renderProblem(root, id, { review = null } = {}) {
         const rest = node[0] ? (node[0].d.length ? node[0].d[0].n + 1 : 1) : 1;
         let r = null;
         try { r = await solveInWorker(pos.toSFEN(), Math.min(31, Math.max(rest + 6, 9)), 8, { mode: 'defense', prevTo: m.to }); } catch (e) { r = null; }
-        busy = false;
-        if (!r || r.timeout || r.error) { wrongMove(r && r.timeout ? '（詰むかどうか時間内に確かめられませんでした）' : ''); return; }
-        hit = { m: usi, j: before.moveJa(m), d: r.d }; alt = true;
+        if (!r || r.timeout || r.error) {
+          // 詰将棋ソルバーで確かめきれなかったときは、つようら王に読ませて詰みが見つかれば正解として続ける
+          const d = await engineMate(pos, m.to);
+          busy = false;
+          if (!d) { wrongMove(r && r.timeout ? '（詰むかどうか時間内に確かめられませんでした）' : ''); return; }
+          hit = { m: usi, j: before.moveJa(m), d };
+        } else {
+          busy = false;
+          hit = { m: usi, j: before.moveJa(m), d: r.d };
+        }
+        alt = true;
+        node.push(hit); learned = true; // 新しく見つかった詰み手順を答えの木に足す（詰ませたら保存）
       } else apply(m);
       if (!hit.d.length) { node = null; finish(true, alt); return; }
       const d = mode === 'random' ? hit.d[Math.floor(Math.random() * hit.d.length)] : hit.d[0];
@@ -138,6 +149,21 @@ export async function renderProblem(root, id, { review = null } = {}) {
     if (!acc.includes(usi)) { wrongMove(); return; }
     finish(true);
     if (a.pv && a.pv[0] === usi) playPV(a.pv.slice(1), 1);
+  }
+
+  // 玉方の手番の局面 after を、つようら王に読ませる。玉方が詰まされる読みなら、その応手を玉方ノードの配列で返す。
+  // 続きは木に入れず（a が空）、次の手もその場で確かめる
+  async function engineMate(after, prevTo) {
+    if (!after.legalMoves().length) return [];
+    if (!engine.supported()) return null;
+    say('つようら王に詰むかどうか読ませています…');
+    let lines = [];
+    try { lines = await engine.analyze(after.toSFEN(), { multipv: 1, movetimeMs: 3000 }); } catch (e) { lines = []; }
+    const l = lines[0];
+    if (!l || l.mate == null || l.mate >= 0) return null;
+    const rm = after.findMove(l.move);
+    if (!rm) return null;
+    return [{ m: l.move, j: after.moveJa(rm, prevTo), n: -l.mate, a: [] }];
   }
 
   // 勝ち／逆転のビジョン: 1手指すたびにつようら王が応手を返し、評価値で正解・不正解を決める
@@ -215,13 +241,16 @@ export async function renderProblem(root, id, { review = null } = {}) {
     done = true;
     if (ok) say(alt ? '正解！（解答とは別の詰み手順です）' : practice ? '変化も正解！' : recorded ? '正解！（記録は最初の挑戦のみ）' : '正解！', 'good');
     else say('その手は正解ではありません', 'bad');
-    if (!recorded && !practice) record(ok);
+    const keep = ok && learned && work ? { answer: work } : {}; // 新しく見つかった詰み手順を、次回からの正解として残す
+    learned = false;
+    if (!recorded && !practice) record(ok, keep);
+    else if (keep.answer) updatePosition(p.id, keep).then(x => { if (x) p = x; });
     showAnswer(false);
   }
 
-  async function record(ok) {
+  async function record(ok, extra = {}) {
     recorded = true;
-    p = await updatePosition(p.id, srsNext(p, ok));
+    p = await updatePosition(p.id, { ...srsNext(p, ok), ...extra });
     renderSide();
     showQuote();
   }
@@ -270,7 +299,8 @@ export async function renderProblem(root, id, { review = null } = {}) {
     if (!v) return;
     clearInterval(timer); timer = null;
     pos = Position.fromSFEN(p.sfen);
-    let nodes = p.answer.tree, a = null;
+    work = structuredClone(p.answer); learned = false;
+    let nodes = work.tree, a = null;
     for (let k = 0; k < v.path.length; k++) {
       const mv = v.path[k];
       if (k % 2 === 0) { a = nodes.find(x => x.m === mv); if (!a) return; } else { const d = a.d.find(x => x.m === mv); if (!d) return; nodes = d.a; }

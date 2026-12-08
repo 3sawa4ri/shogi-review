@@ -1,6 +1,6 @@
 {
   "name": "kyokumen-fukushucho-desktop",
-  "productName": "局面復習帳",
+  "productName": "Waitzkin",
   "version": "1.0.0",
   "private": true,
   "author": "3sawa4ri",
@@ -13,11 +13,11 @@
   },
   "build": {
     "appId": "io.github.sawa4ri.shogireview",
-    "productName": "局面復習帳",
+    "productName": "Waitzkin",
     "files": ["main.cjs", "preload.cjs", "www/**/*"],
     "directories": { "output": "dist" },
     "win": { "icon": "../icons/icon-512.png", "artifactName": "kyokumen-fukushucho-setup.${ext}" },
-    "nsis": { "oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true, "deleteAppDataOnUninstall": false, "shortcutName": "局面復習帳" }
+    "nsis": { "oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true, "deleteAppDataOnUninstall": false, "shortcutName": "Waitzkin" }
   },
   "devDependencies": {
     "electron": "45.6.1",

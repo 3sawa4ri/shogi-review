@@ -1,11 +1,11 @@
-// 局面復習帳 Service Worker
+// Waitzkin（旧名: 局面復習帳）Service Worker
 // 1. オフラインで使えるようにアプリ一式をキャッシュする
 // 2. エンジンのスレッド（SharedArrayBuffer）に必要な「クロスオリジン分離」のヘッダーを付ける
 //    （GitHub Pages ではヘッダーを設定できないため、ここで付け足す）
 // 3. Android の「共有」から送られた画像を受け取る（manifest の share_target）
 //
 // ファイルを変更したら VER を1つ上げること。
-const VER = 'v26';
+const VER = 'v27';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/store.js', 'js/shogi.js', 'js/tsume.js', 'js/tsume-worker.js', 'js/engine.js', 'js/classify.js', 'js/vision.js',

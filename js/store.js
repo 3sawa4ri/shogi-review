@@ -80,6 +80,21 @@ export async function addPosition(obj) {
   return p;
 }
 
+// 局面を消す（画像も消し、ほかの端末にも消したことが伝わるよう記録する）
+export async function removePosition(p) {
+  await store.del('positions', p.id);
+  if (p.imageId) await store.del('images', p.imageId);
+  await markDeleted(p.id);
+  emit('positions', { id: p.id, deleted: true });
+}
+
+// 消した日時を記録する（同期で使う。キー deleted に {id: 日時}）
+export async function markDeleted(id) {
+  const m = await store.kvGet('deleted', {});
+  m[id] = Date.now();
+  await store.kvSet('deleted', m);
+}
+
 export function newId(prefix = 'p') {
   const d = new Date();
   const ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;

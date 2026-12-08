@@ -97,5 +97,16 @@ ok('マインドセット: 近い言葉から選ぶ', pickFor({ id: 'p1', catego
   && pickFor({ id: 'p2' }, [], zero) === null);
 ok('マインドセット: ホームの1件はランダム、空なら出さない', randomQuote(qs, zero).id === 'a' && randomQuote(qs, () => 0.99).id === 'd' && randomQuote([], zero) === null);
 
+// 7. 端末どうしの同期の合わせ方
+const { mergeDocs, stableJSON } = await import('../js/sync.js');
+const pa = { id: 'x', status: 'ready', tags: ['A'], updatedAt: 300, box: 3, due: 900, history: [{ at: 100, ok: true }, { at: 200, ok: true }] };
+const pb = { id: 'x', status: 'ready', tags: ['B'], updatedAt: 250, box: 1, due: 500, history: [{ at: 100, ok: true }, { at: 250, ok: false }] };
+const mg = mergeDocs({ positions: [pa], quotes: [], deleted: {} }, { positions: [pb], quotes: [], deleted: {} }).positions[0];
+ok('同期: 正誤記録は両方を合わせ、復習の日付は最後に解いたほう、タグは新しく直したほう',
+  mg.history.map(h => h.at).join() === '100,200,250' && mg.box === 1 && mg.due === 500 && mg.tags[0] === 'A' && mg.updatedAt === 300);
+const del = mergeDocs({ positions: [], quotes: [{ id: 'q1', updatedAt: 5 }], deleted: { x: 400 } }, { positions: [pa, { id: 'y', updatedAt: 500 }], quotes: [{ id: 'q1', updatedAt: 5 }], deleted: { y: 450 } });
+ok('同期: 消した記録が新しければ消え、消したあとに直した局面は残る', del.positions.map(p => p.id).join() === 'y' && del.quotes.length === 1 && del.deleted.x === 400);
+ok('同期: キーの順が違っても同じ中身なら同じ文字列', stableJSON({ b: 1, a: [{ d: 2, c: 3 }] }) === stableJSON({ a: [{ c: 3, d: 2 }], b: 1 }));
+
 console.log(fails ? `\n不合格: ${fails}項目。直してからもう一度実行してください。` : '\n合格: すべてOKです。');
 process.exit(fails ? 1 : 0);

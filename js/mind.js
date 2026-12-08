@@ -1,6 +1,6 @@
 // マインドセット（名言集）のデータ。端末内の kv（キー quotes）に配列で保存する。リポジトリには同梱しない
 // 名言 {id, text, source, note, cats:[分類], tags:[タグ], pids:[局面ID], createdAt, updatedAt}
-import { store, newId, emit } from './store.js';
+import { store, newId, emit, markDeleted } from './store.js';
 
 const KEY = 'quotes';
 
@@ -29,6 +29,7 @@ export async function putQuote(q) {
 
 // 1件を消す
 export async function deleteQuote(id) {
+  await markDeleted(id);
   await saveQuotes((await loadQuotes()).filter(x => x.id !== id));
 }
 

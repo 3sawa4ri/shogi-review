@@ -1,5 +1,5 @@
 // 読み取り結果の確認・修正画面（画像なしで局面を手入力するときも使う）
-import { store } from '../store.js';
+import { store, removePosition } from '../store.js';
 import { Position, HAND_ORDER, KANJI, TOTAL, base, promoted } from '../shogi.js';
 import { BoardView, pieceHTML } from '../ui/board.js';
 import { PROFILES } from '../recognize/reader.js';
@@ -203,7 +203,7 @@ export async function renderEditor(root, id) {
     let arm = 0;
     $('#del').addEventListener('click', async e => {
       if (!arm || Date.now() - arm > 4000) { arm = Date.now(); e.target.textContent = 'もう一度押すと削除'; return; }
-      await store.del('positions', p.id); if (p.imageId) await store.del('images', p.imageId);
+      await removePosition(p);
       toast('削除しました'); goto('#inbox');
     });
   }

@@ -1,5 +1,5 @@
 // 局面を解く画面（一覧から開いたとき・復習のとき共通）
-import { store, updatePosition } from '../store.js';
+import { store, updatePosition, removePosition } from '../store.js';
 import { Position, toUSI } from '../shogi.js';
 import { BoardView, MoveInput } from '../ui/board.js';
 import { CATEGORIES, evalLabel, solveInWorker } from '../classify.js';
@@ -357,8 +357,7 @@ export async function renderProblem(root, id, { review = null } = {}) {
     let delArm = 0;
     side.querySelector('#del').addEventListener('click', async e => {
       if (!delArm || Date.now() - delArm > 4000) { delArm = Date.now(); e.target.textContent = 'もう一度押すと削除'; return; }
-      await store.del('positions', p.id);
-      if (p.imageId) await store.del('images', p.imageId);
+      await removePosition(p);
       toast('削除しました');
       if (review && review.next) review.next(); else goto('#list');
     });

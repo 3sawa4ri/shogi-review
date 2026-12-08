@@ -8,6 +8,7 @@ import { isDue, dueLabel } from './srs.js';
 import { renderProblem } from './views/problem.js';
 import { renderEditor } from './views/editor.js';
 import { renderMind, quoteHTML, listSwitch } from './views/mind.js';
+import { renderKifu } from './views/kifu.js';
 import { loadQuotes, saveQuotes, randomQuote } from './mind.js';
 import { esc, catBadge, toast, imageURL, allTags, goto, ls } from './util.js';
 import { inApp, APP_KIND, saveFile, startAutoBackup, runBackup, backupSoon, AUTO_NAME, FOLDER } from './native.js';
@@ -46,7 +47,7 @@ async function route() {
   const q = new URLSearchParams(qs || '');
   const [name, arg] = path.split('/');
   document.querySelectorAll('nav.tabs a').forEach(a => {
-    const on = a.dataset.tab === ({ edit: 'inbox', new: 'inbox', p: 'list', mind: 'list' }[name] || name);
+    const on = a.dataset.tab === ({ edit: 'inbox', new: 'inbox', kifu: 'inbox', p: 'list', mind: 'list' }[name] || name);
     a.classList.toggle('on', on);
     // 読み上げ機能向けに、今いる画面のタブを伝える
     if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
@@ -61,6 +62,7 @@ async function route() {
     else if (name === 'review') await renderReview(q);
     else if (name === 'settings') await renderSettings();
     else if (name === 'mind') await renderMind(main, arg, q);
+    else if (name === 'kifu') cleanup = await renderKifu(main);
     else await renderHome();
   } catch (e) {
     console.error(e);
@@ -121,6 +123,7 @@ async function renderInbox() {
     <div class="btns">
       <label class="b pri"><input type="file" id="files" accept="image/*" multiple hidden>画像を選ぶ</label>
       <a class="b" href="#new" style="text-decoration:none">手で入力する</a>
+      <a class="b" href="#kifu" style="text-decoration:none">棋譜から問題をつくる</a>
     </div>
     <p class="note">アプリの「シェアする」からこのアプリを選んでも取り込めます。そのときは、ここで選んだ種類で読み取ります。</p>
     <div id="prog"></div>

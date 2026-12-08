@@ -161,3 +161,6 @@ a.mindcard{display:block;margin:12px 0 4px;padding:12px 14px;border:1px solid va
 a.mindcard .quote{margin:6px 0}
 a.mindcard .more{display:block;text-align:right}
 .chips.seg{margin:0 0 10px}.chips.seg a{text-decoration:none}
+/* 棋譜解析: チェックの行 */
+label.chk{display:flex;align-items:center;gap:8px;min-height:40px;font-size:15px;cursor:pointer}
+label.chk input{width:20px;height:20px;accent-color:var(--acc)}

@@ -108,5 +108,14 @@ const del = mergeDocs({ positions: [], quotes: [{ id: 'q1', updatedAt: 5 }], del
 ok('同期: 消した記録が新しければ消え、消したあとに直した局面は残る', del.positions.map(p => p.id).join() === 'y' && del.quotes.length === 1 && del.deleted.x === 400);
 ok('同期: キーの順が違っても同じ中身なら同じ文字列', stableJSON({ b: 1, a: [{ d: 2, c: 3 }] }) === stableJSON({ a: [{ c: 3, d: 2 }], b: 1 }));
 
+// 棋譜の読み込み（KIF の「同」「打」「成」、変化は読まない、CSA、駒落ち）
+const { parseKifu } = await import('../js/kifu.js');
+const kif = parseKifu('手合割：平手\n手数----指手---------消費時間--\n   1 ７六歩(77)   ( 0:01/00:00:01)\n   2 ３四歩(33)\n   3 ２二角成(88)\n   4 同　銀(31)\n   5 ４五角打\n   6 投了\n変化：4手\n   4 同　飛(82)\n');
+ok('棋譜: KIF', kif.moves.join(' ') === '7g7f 3c3d 8h2b+ 3a2b B*4e' && kif.stop === '投了');
+const csa = parseKifu('V2.2\nN+a\nN-b\nPI\n+\n+7776FU\n-3334FU\n+8822UM\n-3122GI\n+0045KA\n%TORYO\n');
+ok('棋譜: CSA', csa.moves.join(' ') === '7g7f 3c3d 8h2b+ 3a2b B*4e' && csa.info.sente === 'a');
+const kyo = parseKifu('手合割：香落ち\n   1 ３四歩(33)\n   2 ７六歩(77)\n');
+ok('棋譜: 駒落ちは上手から', kyo.startSfen.startsWith('lnsgkgsn1/') && kyo.moves.join(' ') === '3c3d 7g7f');
+
 console.log(fails ? `\n不合格: ${fails}項目。直してからもう一度実行してください。` : '\n合格: すべてOKです。');
 process.exit(fails ? 1 : 0);

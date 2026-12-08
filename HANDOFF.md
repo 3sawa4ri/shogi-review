@@ -56,6 +56,8 @@ css/app.css             見た目
 js/app.js               画面の切り替え。ホーム・取り込み・一覧・復習・設定
 js/views/problem.js     解く画面（答え・変化・候補手・タグ・メモ・コピー）
 js/views/editor.js      読み取り結果の確認・修正、手入力
+js/views/kifu.js        棋譜から問題をつくる画面（#kifu）
+js/kifu.js              KIF / CSA の読み込み（駒落ち・局面図つき・Shift_JIS も可）
 js/ui/board.js          盤の表示、タップでの指し手入力、駒パレット
 js/pipeline.js          取り込み→読み取り→確認→解析の流れ、設定、共有の受け取り
 js/classify.js          分類の判定（しきい値 DEFAULTS）
@@ -88,7 +90,7 @@ LICENSES.md             ライセンスとエンジンのビルド方法
   imageId, profile, quad: [[x,y]×4], readInfo: {unsure, problems, found, handsAuto},
   analysis: {lines, threat, engine, analyzedAt, autoCategory},
   answer: {type: 'tree'|'line'|'candidates', ...},
-  tags: [], note, box, due, history: [{at, ok}], source: 'image'|'manual'|'legacy',
+  tags: [], note, box, due, history: [{at, ok}], source: 'image'|'manual'|'legacy'|'kifu', kifu: {name, ply, played, why, loss},
   createdAt, updatedAt, error }
 ```
 - status: `reading → review（確認待ち）→ queued → analyzing → ready`、失敗は `error`
@@ -323,3 +325,14 @@ npm install
 npm start          # Web 版を写して起動
 npm run dist       # インストーラーを dist/ に作る（Windows の PC で）
 ```
+
+## 2026-12-08 の追加（マインドセット・まとめてタグ・マルチスレッド・棋譜解析）
+
+- マインドセット: 名言に `author`（著者名）・`book`（著書名）を追加。`source` は「出典メモ」（ページ・場面）として残す。表示は「著者『著書』 出典メモ」。一度書いた値は入力候補（datalist）に出る。タグはその場で新しく足せる。`allTags()` は局面と名言の両方のタグを返す。
+- 一覧の「まとめてタグ付け」: 行を選んで、タグを付ける・外す。
+- マルチスレッド: エンジンの USI は画面と同じスレッドで動くため、Worker の空きが足りないままスレッド数を増やすと、新しい Worker の読み込みを待って画面ごと止まっていた（元の空きは4つ）。`engine.js` の `_growPool()` で「スレッド数＋2」の Worker を先に読み込んでから `setoption Threads` を送る。Emscripten の内部名（PThread.R / Ga / Ua）に頼っているので、エンジンを作り直したら確かめること。
+- 棋譜解析（`#kifu`）: 各局面をつようら王で短く（既定1秒、候補2手）読み、次の局面を拾って `source: 'kifu'`・タグ「棋譜解析」で解析待ちに入れる。
+  - 詰み（同じ側の連続する詰みは最初の1局面だけ）、評価値が `hisshiProbeCp` 以上（必至の候補）
+  - 次の一手: 最善手と次善手の差が `nextGap` 以上
+  - 悪手: 実戦の手で評価値が指定点数以上下がった（手番側の評価値が −1500〜3000 のときだけ）
+  - その後の通常の解析で「分類なし」になったものは自動で消す。解析中にアプリを閉じると止まる（続きからはやり直さない）。KI2 形式は未対応。

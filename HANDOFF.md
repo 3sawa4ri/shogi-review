@@ -63,6 +63,7 @@ js/shogi.js             将棋のルール（合法手・王手・SFEN・USI・�
 js/recognize/img.js     画像処理の部品（HSV・膨張収縮・連結成分・射影変換）
 js/recognize/reader.js  盤の検出・マスの照合・駒台・学習
 js/store.js             IndexedDB（positions / images / templates / kv）
+js/sync.js              端末どうしの同期（GitHub の非公開リポジトリ）
 js/srs.js               復習の間隔
 js/util.js              小物（エスケープ、トースト、コピー など）
 engine/                 やねうら王 WASM（GPLv3）と評価関数（MIT）
@@ -107,7 +108,7 @@ LICENSES.md             ライセンスとエンジンのビルド方法
 
 ### 3.4 そのほかの保存
 - templates: `{profile, kind: 'piece'|'digit', label, vec, red}`。vec は 40×44（画面）、144次元のHOG（写真・図面）、16×24（数字）。1つの駒につき最大24個
-- kv: `settings`（エンジン・しきい値・既定の画像の種類）、`seededLegacy`
+- kv: `settings`（エンジン・しきい値・既定の画像の種類）、`seededLegacy`、`deleted`（消した局面・言葉の {id: 日時}）、`sync`（同期先と鍵）、`syncState`（最後の同期）
 - localStorage: `tq-mode`（本手順／ランダム）、`coi-reloaded`
 
 ---
@@ -254,3 +255,40 @@ Android Studio で `android-app/android` を開き、スマホを USB（また�
 - **同じ PC でビルドし続ける**（署名が PC ごとに違い、別の PC の APK は上書きできない。入れ直すとデータが消える）
 - Android Studio の「AGP Upgrade Assistant」は押さない（Capacitor の版と合わなくなる）
 - 入れ直すときは、先に「今すぐバックアップ」→ 入れ直し → 設定の「読み込む」でダウンロード/局面復習帳のファイルを選ぶ
+
+## 端末どうしの同期（2026-12-08〜）
+
+スマホ（アプリ版）・PC（Web 版）・サブスマホで同じ局面と記録を使うためのしくみ。
+利用者の GitHub の**非公開**リポジトリに `shogi-lab-sync.json` を1つ置き、各端末がそれと合わせる（`js/sync.js`）。
+外部への通信は AGENTS.md の例外。設定で鍵を入れた端末だけが通信する。
+
+### 同期するもの・しないもの
+- する: 解析済み（ready / error）の局面（正誤記録・タグ・メモ・解析結果ごと）、マインドセットの言葉、消した記録
+- しない: 元の画像（重いので。ほかの端末では一覧のサムネイルが出ないだけで、解くのには困らない）、設定（スレッド数など端末ごとに違う）、駒の手本、読み取り・解析の途中の局面（解析が終わると同期される）
+
+### 合わせ方
+- 同じ局面がどちらにもあるとき: タグ・メモなどの中身は `updatedAt` が新しいほう、復習の段階（box）と次の日付（due）は最後に解いたほう、正誤記録（history）は両方を合わせて日時順（最新50件）
+- 消したとき: `kv.deleted` に日時を残し、同期ファイルにも載せる。消した日時より後に直された局面は残す
+- 書き込みはファイルの sha を添えて行い、ほかの端末が先に書いていたら読み直して合わせ直す（最大4回）
+- 中身が変わっていなければ書き込まない（コミットが増えすぎないように）
+- いつ: 起動の3秒後、局面や言葉が変わって1分後、アプリを閉じるとき（変更があれば）、2分以上たって開き直したとき、設定の「今すぐ同期」
+
+### はじめ方（利用者向け）
+1. GitHub で新しいリポジトリを **Private** で作る（例: `shogi-review-data`）。中身は空でよい
+2. 鍵（fine-grained personal access token）を作る: GitHub の右上アイコン → Settings → Developer settings →
+   Personal access tokens → Fine-grained tokens → Generate new token
+   - Expiration: 選べるいちばん長い期間（切れたら作り直して各端末に貼り直す）
+   - Repository access: Only select repositories → 1. のリポジトリだけ
+   - Permissions → Repository permissions → **Contents: Read and write**（ほかは不要）
+   - できた鍵（`github_pat_…`）をコピー。画面を閉じると二度と表示されない
+3. まず**記録がいちばん多い端末**（SH-54B）で、設定 →「ほかの端末と同期」に `ユーザー名/リポジトリ名` と鍵を入れて「保存して同期を始める」
+4. PC・サブスマホでも同じリポジトリ名と鍵を入れる
+   - PC: https://3sawa4ri.github.io/shogi-review/ を Chrome か Edge で開く
+   - サブスマホ（Android）: アプリ版を入れる（同じ PC の Android Studio でそのスマホに ▶）か、Web 版を開く
+- 鍵はその端末の中（IndexedDB の kv）だけに保存し、書き出すバックアップには入れない
+- 「この端末の同期をやめる」は鍵を消すだけ。データは端末にもリポジトリにも残る
+
+### 消えてしまった局面を取り戻したいとき
+同期のたびにリポジトリにコミットが残る。GitHub で `shogi-lab-sync.json` → History から戻したい版を開き、
+Raw をファイルに保存して、設定の「読み込む」で選ぶ（同期ファイルはバックアップと同じ形なので読み込める。
+端末にあるほうが記録が新しい局面はそのまま残る）。

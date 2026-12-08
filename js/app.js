@@ -11,6 +11,7 @@ import { renderMind, quoteHTML, listSwitch } from './views/mind.js';
 import { loadQuotes, saveQuotes, randomQuote } from './mind.js';
 import { esc, catBadge, toast, imageURL, allTags, goto, ls } from './util.js';
 import { inApp, saveFile, startAutoBackup, runBackup, backupSoon, AUTO_NAME, FOLDER } from './native.js';
+import { syncNow, startSync, getSyncConfig, setSyncConfig, syncState, testRepo } from './sync.js';
 
 const main = document.getElementById('main');
 
@@ -272,6 +273,8 @@ async function renderSettings() {
       <button class="b small" id="expImg">書き出す（画像つき）</button>
       <label class="b small"><input type="file" id="imp" accept="application/json,.json" hidden>読み込む</label>
     </div>
+    <h2>ほかの端末と同期</h2>
+    ${await syncHTML()}
     <h2>アプリのバージョン</h2>
     <p class="sub">今のバージョン: <strong id="ver">確かめています…</strong></p>
     ${inApp ? '' : '<div class="btns"><button class="b small" id="chk">更新を確かめる</button></div>'}
@@ -310,9 +313,61 @@ async function renderSettings() {
     toast(at ? 'バックアップしました' : 'バックアップできませんでした（まだ局面がないときは書き出しません）');
     const x = $('#autoAt'); if (x) x.textContent = await autoAtText();
   });
+  bindSync();
   $('#exp').addEventListener('click', () => exportData(false));
   $('#expImg').addEventListener('click', () => exportData(true));
   $('#imp').addEventListener('change', async e => { const f = e.target.files[0]; e.target.value = ''; if (f) await importData(f); });
+}
+
+// 同期の欄（設定画面）
+async function syncHTML() {
+  const cfg = await getSyncConfig();
+  if (!cfg) return `<p class="sub">GitHub の非公開リポジトリを使って、スマホ・PC などで同じ局面と記録を使えます（画像と設定は同期しません）。作り方は HANDOFF.md の「端末どうしの同期」。</p>
+    <div class="field"><label for="syRepo">リポジトリ（ユーザー名/リポジトリ名）</label><input id="syRepo" placeholder="例: 3sawa4ri/shogi-review-data" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+    <div class="field"><label for="syTok">鍵（トークン）</label><input id="syTok" type="password" autocomplete="off" spellcheck="false"></div>
+    <div class="btns"><button class="b small" id="syStart">保存して同期を始める</button></div>
+    <p class="note" id="syMsg" aria-live="polite"></p>`;
+  return `<p class="sub">同期先: <strong>${esc(cfg.repo)}</strong><br>最後の同期: <strong id="syAt">${await syncStateText()}</strong></p>
+    <p class="sub">開いたとき・記録が変わって1分後・閉じるときに自動で同期します。</p>
+    <div class="btns"><button class="b small" id="syNow">今すぐ同期</button><button class="b small danger" id="syStop">この端末の同期をやめる</button></div>
+    <p class="note" id="syMsg" aria-live="polite"></p>`;
+}
+
+// 最後の同期の日時と結果を文字にする
+async function syncStateText() {
+  const st = await syncState();
+  if (!st) return 'まだありません';
+  return `${new Date(st.at).toLocaleString('ja-JP')}${st.ok ? '' : `（失敗: ${esc(st.msg)}）`}`;
+}
+
+// 同期の欄のボタン
+function bindSync() {
+  const $ = x => main.querySelector(x);
+  const say = t => { const m = $('#syMsg'); if (m) m.textContent = t; };
+  const run = async () => {
+    say('同期しています…');
+    try {
+      const r = await syncNow();
+      say(r && r.changed ? `ほかの端末の変更を${r.changed}件取り込みました` : '同期しました');
+    } catch (e) { say('同期できませんでした: ' + e.message); }
+    const at = $('#syAt'); if (at) at.innerHTML = await syncStateText();
+  };
+  if ($('#syStart')) $('#syStart').addEventListener('click', async e => {
+    const cfg = { repo: $('#syRepo').value.trim().replace(/^https:\/\/github\.com\//, '').replace(/\/+$/, ''), token: $('#syTok').value.trim() };
+    if (!/^[\w.-]+\/[\w.-]+$/.test(cfg.repo) || !cfg.token) { say('リポジトリ名と鍵を入れてください'); return; }
+    e.target.disabled = true; say('確かめています…');
+    try { await testRepo(cfg); } catch (x) { say(x.message); e.target.disabled = false; return; }
+    await setSyncConfig(cfg);
+    await renderSettings();
+    await run();
+  });
+  if ($('#syNow')) $('#syNow').addEventListener('click', run);
+  let arm = 0;
+  if ($('#syStop')) $('#syStop').addEventListener('click', async e => {
+    if (!arm || Date.now() - arm > 4000) { arm = Date.now(); e.target.textContent = 'もう一度押すとやめます'; return; }
+    await store.del('kv', 'sync'); await store.del('kv', 'syncState');
+    toast('この端末の同期をやめました（データはそのまま残ります）'); renderSettings();
+  });
 }
 
 // 今のバージョンを Service Worker に問い合わせて表示する
@@ -468,10 +523,17 @@ async function boot() {
   await init();
   await seedLegacy();
   startAutoBackup(() => backupData(false));
+  startSync(inApp ? 'アプリ版' : 'Web版');
   window.addEventListener('hashchange', route);
   onChange(kind => {
     if (kind === 'progress') { showProgress(); const e = document.getElementById('eng'); if (e) e.innerHTML = engineLine(); }
     if (kind === 'positions') { updateBadge(); if ((location.hash || '').startsWith('#inbox')) debounceInbox(); }
+    // 同期でほかの端末の変更が入ったら、ホームと一覧を描き直し、自動バックアップにも反映する
+    if (kind === 'synced') {
+      updateBadge(); backupSoon();
+      const h = location.hash || '#home';
+      if (h === '#home' || h.startsWith('#list')) route();
+    }
   });
   const shared = await takeShared();
   if (shared) { toast(`共有された画像を${shared}枚取り込みました`); location.hash = '#inbox'; }

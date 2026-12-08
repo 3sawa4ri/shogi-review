@@ -5,11 +5,11 @@
 // 3. Android の「共有」から送られた画像を受け取る（manifest の share_target）
 //
 // ファイルを変更したら VER を1つ上げること。
-const VER = 'v21';
+const VER = 'v22';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/store.js', 'js/shogi.js', 'js/tsume.js', 'js/tsume-worker.js', 'js/engine.js', 'js/classify.js', 'js/vision.js',
-  'js/pipeline.js', 'js/srs.js', 'js/util.js', 'js/mind.js', 'js/native.js', 'js/ui/board.js', 'js/views/problem.js', 'js/views/editor.js', 'js/views/mind.js',
+  'js/pipeline.js', 'js/srs.js', 'js/util.js', 'js/mind.js', 'js/native.js', 'js/sync.js', 'js/ui/board.js', 'js/views/problem.js', 'js/views/editor.js', 'js/views/mind.js',
   'js/recognize/img.js', 'js/recognize/reader.js',
   'engine/yaneuraou.tsuyou.js', 'engine/yaneuraou.tsuyou.wasm', 'engine/yaneuraou.tsuyou.worker.js',
   'engine/eval/nn.bin', 'engine/eval/progress.bin',

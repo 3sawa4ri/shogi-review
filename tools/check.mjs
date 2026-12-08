@@ -75,10 +75,14 @@ ok('ビジョン: +300 で正解', judge(va, ln(-1100)).result === 'ok' && judge
 ok('ビジョン(勝ち): −500 で不正解', judge(va, ln(-300)).result === 'ng' && judge(va, ln(-301)).result === null);
 const ta = visionAnswer('turn', [{ score: -600 }, { score: -650 }, { score: -700 }]);
 ok('ビジョン(逆転): 評価が下がっても続行、詰まされたら不正解', judge(ta, ln(2000)).result === null && judge(ta, ln(0, 3)).result === 'ng' && judge(ta, ln(0, -2)).result === 'ok');
-const mk = n => Array.from({ length: n }, (_, i) => ({ move: 'm' + i }));
+const mk = n => Array.from({ length: n }, (_, i) => ({ move: 'm' + i, cp: 0 }));
 const seq = (...v) => { let i = 0; return () => v[i++ % v.length]; };
-ok('応手の選び方（勝ち: 最善か次善）', pickReply(mk(2), 'win', seq(0.1)).move === 'm0' && pickReply(mk(2), 'win', seq(0.9)).move === 'm1');
-ok('応手の選び方（逆転: 半分は最善、残りは2〜5番目）', pickReply(mk(5), 'turn', seq(0.4)).move === 'm0' && pickReply(mk(5), 'turn', seq(0.6, 0)).move === 'm1' && pickReply(mk(5), 'turn', seq(0.6, 0.99)).move === 'm4' && pickReply(mk(7), 'turn', seq(0.6, 0.99)).move === 'm4');
+const wa = { kind: 'win', base: 0, goal: 300 }, tu = { kind: 'turn', base: 0, goal: 300 };
+ok('応手の選び方（勝ち: 上位3手から1つ）', pickReply(mk(3), wa, seq(0.1)).move === 'm0' && pickReply(mk(3), wa, seq(0.5)).move === 'm1' && pickReply(mk(3), wa, seq(0.99)).move === 'm2' && pickReply(mk(5), wa, seq(0.99)).move === 'm2');
+ok('応手の選び方（逆転: 半分は最善、残りは2〜5番目）', pickReply(mk(5), tu, seq(0.4)).move === 'm0' && pickReply(mk(5), tu, seq(0.6, 0)).move === 'm1' && pickReply(mk(5), tu, seq(0.6, 0.99)).move === 'm4' && pickReply(mk(7), tu, seq(0.6, 0.99)).move === 'm4');
+const cps = (...v) => v.map((cp, i) => ({ move: 'm' + i, cp }));
+ok('応手の選び方: 目標に届く（自滅する）候補手は選ばない', pickReply(cps(0, -400, -500), wa, seq(0.9)).move === 'm0' && pickReply(cps(0, -100, -400), wa, seq(0.99)).move === 'm1' && pickReply(cps(0, -100, -350, -800, -900), tu, seq(0.6, 0.99)).move === 'm1');
+ok('応手の選び方: どの候補手でも目標に届くなら null（正解）', pickReply(cps(-300, -500), wa, seq(0.1)) === null && pickReply([{ move: 'm0', mate: -3 }], tu) === null && pickReply(cps(-299), wa) !== null);
 
 // 6. マインドセット（名言）の選び方: 解いた直後は この局面 → タグ → 分類 → 全体、ホームはランダム
 const { pickFor, randomQuote } = await import(pathToFileURL(path.join(root, 'js/mind.js')).href);

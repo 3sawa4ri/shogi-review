@@ -5,7 +5,7 @@
 // 3. Android の「共有」から送られた画像を受け取る（manifest の share_target）
 //
 // ファイルを変更したら VER を1つ上げること。
-const VER = 'v28';
+const VER = 'v30';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/store.js', 'js/shogi.js', 'js/tsume.js', 'js/tsume-worker.js', 'js/engine.js', 'js/classify.js', 'js/vision.js',

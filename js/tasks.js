@@ -20,9 +20,19 @@ const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())
 // その時刻が属する「1日」（朝4時で切り替わる）
 export function dayKey(t = Date.now()) { return ymd(new Date(t - DAY_START_HOUR * 3600000)); }
 
-// 種類ごとの「いまの区切り」
+// 時刻か 'YYYY-MM-DD' を「1日」のキーに（泊まり勤務などで1日が朝4時を越えるときは、キーを渡す）
+const keyOf = x => (typeof x === 'string' ? x : dayKey(x));
+
+// いま続いている「1日」: 始めていて、就寝の時刻がまだ来ていない日（日をまたいでも続く）。なければ朝4時区切りの日
+export function currentDayKey(days, now = Date.now()) {
+  let best = null;
+  for (const d of days || []) if (d.wakeAt && d.wakeAt <= now && d.bedAt > now && (!best || d.wakeAt > best.wakeAt)) best = d;
+  return best ? best.id : dayKey(now);
+}
+
+// 種類ごとの「いまの区切り」（t は時刻か 'YYYY-MM-DD'）
 export function periodOf(kind, t = Date.now()) {
-  const d = dayKey(t);
+  const d = keyOf(t);
   return kind === 'today' ? d : kind === 'month' ? d.slice(0, 7) : kind === 'year' ? d.slice(0, 4) : '';
 }
 
@@ -32,13 +42,18 @@ export function dayStart(key) {
   return new Date(y, m - 1, d, DAY_START_HOUR).getTime();
 }
 
-// from より後で、いちばん近い HH:MM の時刻（例: 朝7時に '01:00' なら翌日の1時）
-export function nextTime(hhmm, from = Date.now()) {
+// 就寝の時刻 'HH:MM' を、その日（key）の0時から数えた時刻にする。24時以降も使える（'25:00' は翌日の1時）
+export function bedTimeAt(key, hhmm) {
+  const [y, mo, d] = key.split('-').map(Number);
   const [h, m] = String(hhmm).split(':').map(Number);
-  const d = new Date(from);
-  d.setHours(h || 0, m || 0, 0, 0);
-  if (d.getTime() <= from) d.setDate(d.getDate() + 1);
-  return d.getTime();
+  return new Date(y, mo - 1, d, h || 0, m || 0).getTime();
+}
+
+// 就寝の時刻を、その日の0時から数えた 'HH:MM'（翌日の1時なら '25:00'）に
+export function bedHM(key, at) {
+  const [y, mo, d] = key.split('-').map(Number);
+  const min = Math.round((at - new Date(y, mo - 1, d).getTime()) / 60000);
+  return `${Math.floor(min / 60)}:${pad(((min % 60) + 60) % 60)}`;
 }
 
 // 時刻を「23:30」の形に
@@ -58,7 +73,7 @@ export function dayLabel(key) {
 }
 
 // いまの区切りで見せるタスクか（終わった・やめたものも、その区切りの間は見せる）
-export function isCurrent(t, now = Date.now()) {
+export function isCurrent(t, now = Date.now()) { // now は時刻か 'YYYY-MM-DD'
   if (t.kind === 'daily' || t.kind === 'project') return !t.endedAt;
   return t.period === periodOf(t.kind, now);
 }
@@ -74,7 +89,7 @@ export function sortTasks(list) {
 }
 
 // 今日まだ済んでいないもの（今日のタスクと、今日チェックしていない毎日のタスク）
-export function undoneToday(tasks, day, now = Date.now()) {
+export function undoneToday(tasks, day, now = (day && day.id) || Date.now()) {
   const checks = (day && day.checks) || {};
   return sortTasks(tasks.filter(t => isCurrent(t, now) && ((t.kind === 'today' && !t.doneAt && !t.dropped) || (t.kind === 'daily' && !checks[t.id]))));
 }
@@ -89,7 +104,7 @@ export function pctAt(t, at) {
 // 毎日のタスクが続いている日数（今日まだなら昨日から数える）
 export function streak(t, days, now = Date.now()) {
   const done = new Set(days.filter(d => d.checks && d.checks[t.id]).map(d => d.id));
-  let n = 0, k = dayKey(now);
+  let n = 0, k = keyOf(now);
   if (!done.has(k)) k = prevDay(k);
   while (done.has(k)) { n++; k = prevDay(k); }
   return n;
@@ -121,7 +136,7 @@ function restLine(rest) {
 export function planNotifications({ day, tasks, cfg, now = Date.now() }) {
   if (!cfg || !cfg.on || !day || !day.bedAt || day.bedAt <= now) return [];
   const out = [];
-  const rest = undoneToday(tasks, day, now);
+  const rest = undoneToday(tasks, day, day.id || now);
   const restBody = rest.length ? `残り: ${restLine(rest)}` : '今日のタスクはすべて済みました。仕上げと回復の時間に。';
   const remind = [...new Set(cfg.remind || [])].sort((a, b) => b - a);
   remind.forEach((min, i) => {
@@ -152,8 +167,9 @@ export async function getNotifyCfg() { return { ...NOTIFY_DEFAULT, ...(await sto
 export async function setNotifyCfg(cfg) { await store.kvSet('taskNotify', cfg); emit('taskNotify', cfg); }
 
 // タスクを1件足す
-export async function addTask(kind, title, now = Date.now()) {
-  const t = { id: newId('t'), kind, title, period: periodOf(kind, now), doneAt: 0, dropped: false, pct: 0, log: [], endedAt: 0, createdAt: now, updatedAt: now };
+export async function addTask(kind, title, key = dayKey()) {
+  const now = Date.now();
+  const t = { id: newId('t'), kind, title, period: periodOf(kind, key), doneAt: 0, dropped: false, pct: 0, log: [], endedAt: 0, createdAt: now, updatedAt: now };
   await saveTasks([...(await loadTasks()), t]);
   return t;
 }
@@ -186,6 +202,15 @@ export async function deleteTask(id) {
 }
 
 // 1日の記録を読む（なければ空の記録）
+// 「今日を始める」ときの日のキー（朝4時前でも、前の日がもう終わっていれば今の日付で始める）
+export function startKeyFor(days, now = Date.now()) {
+  const k = dayKey(now), d = (days || []).find(x => x.id === k);
+  return d && d.bedAt && d.bedAt <= now ? ymd(new Date(now)) : k;
+}
+
+// いま続いている「1日」のキー
+export async function activeDayKey(now = Date.now()) { return currentDayKey(await loadDays(), now); }
+
 export async function getDay(key = dayKey()) {
   return (await loadDays()).find(d => d.id === key) || { id: key, wakeAt: 0, bedAt: 0, checks: {}, note: '', updatedAt: 0 };
 }

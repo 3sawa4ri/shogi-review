@@ -173,6 +173,9 @@ a.b.linkb{display:inline-flex;align-items:center;min-height:36px;padding:0 12px;
 .daycard{padding:14px;border-radius:14px;background:linear-gradient(135deg,#261b2e 55%,#433042);color:#f3e9da;box-shadow:inset 0 -4px 0 var(--moss);margin:6px 0 4px}
 .daycard .sub,.daycard .note{color:#d3c6bf}
 .daycard .hello{margin:0 0 10px;font:700 18px/1.5 var(--mincho)}
+.daycard .timerow{display:flex;align-items:center;gap:10px;margin:0 0 8px}.daycard .timerow>span{min-width:2.5em;font-size:14px;color:#d3c6bf}
+.daycard .bedpick{display:inline-flex;gap:6px}
+.daycard select{min-height:44px;padding:6px 8px;border:1px solid #6a5a62;border-radius:8px;background:#1b1423;color:#f3e9da;font-size:18px;color-scheme:dark}
 .daycard input[type=time]{min-height:44px;padding:6px 10px;border:1px solid #6a5a62;border-radius:8px;background:#1b1423;color:#f3e9da;font-size:20px;color-scheme:dark}
 .daycard button.b{border-color:#6a5a62}
 .daycard button.b.pri{background:#f3e9da;color:#261b2e;border-color:#f3e9da}

@@ -37,6 +37,7 @@
 | js/store.js / js/srs.js / js/util.js | 端末内の保存（IndexedDB）、復習の間隔、小物 |
 | js/kifu.js / js/views/kifu.js | 棋譜（KIF / CSA）の読み込みと、棋譜から問題をつくる画面 |
 | js/sync.js | 端末どうしの同期（GitHub の非公開リポジトリの JSON 1つと合わせる） |
+| js/tasks.js / js/notify.js / js/views/tasks.js | タスク管理（データと計算、通知、画面 #tasks） |
 | tools/check.mjs | 確認テスト |
 
 ## 手元で画面を見る

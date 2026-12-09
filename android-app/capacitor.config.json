@@ -4,5 +4,11 @@
   "webDir": "www",
   "android": {
     "resolveServiceWorkerRequests": false
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_waitzkin",
+      "iconColor": "#606b35"
+    }
   }
 }

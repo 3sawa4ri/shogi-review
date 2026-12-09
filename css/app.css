@@ -24,7 +24,7 @@ h3{font:700 16px/1.3 var(--sans);margin:16px 0 8px}
 .hidden{display:none!important}
 
 /* タブ */
-nav.tabs{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(5,1fr);background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:20}
+nav.tabs{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(6,1fr);background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:20}
 nav.tabs a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:60px;color:var(--sub);text-decoration:none;font-size:12px;position:relative}
 nav.tabs a svg{width:22px;height:22px}
 nav.tabs a.on{color:var(--acc);font-weight:700}
@@ -164,3 +164,45 @@ a.mindcard .more{display:block;text-align:right}
 /* 棋譜解析: チェックの行 */
 label.chk{display:flex;align-items:center;gap:8px;min-height:40px;font-size:15px;cursor:pointer}
 label.chk input{width:20px;height:20px;accent-color:var(--acc)}
+
+/* タスク管理 */
+a.taskcard{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:10px 0 4px;padding:12px 14px;border:1px solid var(--line);border-left:4px solid var(--acc);border-radius:12px;background:var(--card);color:var(--ink);text-decoration:none}
+a.taskcard strong{font:700 18px/1.4 var(--mincho)}
+a.taskcard .more{font-size:22px;color:var(--sub)}
+a.b.linkb{display:inline-flex;align-items:center;min-height:36px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font-size:14px;text-decoration:none}
+.daycard{padding:14px;border-radius:14px;background:linear-gradient(135deg,#261b2e 55%,#433042);color:#f3e9da;box-shadow:inset 0 -4px 0 var(--moss);margin:6px 0 4px}
+.daycard .sub,.daycard .note{color:#d3c6bf}
+.daycard .hello{margin:0 0 10px;font:700 18px/1.5 var(--mincho)}
+.daycard input[type=time]{min-height:44px;padding:6px 10px;border:1px solid #6a5a62;border-radius:8px;background:#1b1423;color:#f3e9da;font-size:20px;color-scheme:dark}
+.daycard button.b{border-color:#6a5a62}
+.daycard button.b.pri{background:#f3e9da;color:#261b2e;border-color:#f3e9da}
+.daycard button.b:not(.pri){background:transparent;color:#f3e9da}
+.daycard .remain{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.daycard .remain strong{font:800 clamp(28px,8vw,40px)/1.1 var(--mincho)}
+.daycard .prog{background:rgba(255,255,255,.15)}.daycard .prog i{background:var(--moss2)}
+.daycard p{margin:6px 0 0}
+ul.tl{list-style:none;margin:0;padding:0}
+ul.tl>li{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:48px;padding:4px 2px;border-bottom:1px solid var(--line)}
+ul.tl>li.done label span{color:var(--sub);text-decoration:line-through}
+ul.tl label.chk{flex:1;font-size:16px}
+ul.tl label.chk input{width:22px;height:22px;flex:none}
+ul.tl button.x{flex:none;min-width:40px;min-height:40px;border:0;background:none;color:var(--sub);font-size:18px;cursor:pointer;border-radius:8px}
+ul.tl button.x.arm{color:var(--shu);font-size:13px;font-weight:700}
+ul.tl>li.prow{display:grid;gap:2px;padding:8px 2px}
+.prow .ph{display:flex;align-items:center;gap:8px}.prow .ph span{flex:1}
+.prow .ph strong{font:800 20px/1 var(--mincho);color:var(--acc)}
+.prow input[type=range]{width:100%;height:36px;accent-color:var(--acc)}
+form.addrow{display:flex;gap:8px;margin:8px 0 4px}form.addrow input{flex:1}
+textarea.prose{font:15px/1.6 var(--sans)}
+.hrow .dots{display:grid;grid-template-columns:repeat(14,10px);gap:3px;flex:none}
+.hrow .dots i{width:10px;height:10px;border-radius:2px;background:var(--soft);border:1px solid var(--line)}
+.hrow .dots i.on{background:var(--acc);border-color:var(--acc)}
+.hrow .dots i.now{outline:1px solid var(--ink);outline-offset:1px}
+.pbar{position:relative;flex:none;width:110px;height:22px;border-radius:6px;background:var(--soft);overflow:hidden}
+.pbar i{position:absolute;left:0;top:0;bottom:0;background:var(--acc)}
+.pbar b{position:relative;display:block;text-align:center;font:700 13px/22px var(--sans);mix-blend-mode:difference;color:#fff}
+details.dayrow{border-bottom:1px solid var(--line);padding:8px 2px}
+details.dayrow summary{cursor:pointer;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;min-height:36px}
+details.dayrow p{margin:6px 0;font-size:14px}
+details.dayrow .dnote{white-space:pre-wrap;padding:6px 10px;border-left:3px solid var(--acc);background:var(--soft);border-radius:0 6px 6px 0}
+@media(max-width:360px){.hrow .dots{grid-template-columns:repeat(14,7px);gap:2px}.hrow .dots i{width:7px;height:7px}nav.tabs a{font-size:11px}}

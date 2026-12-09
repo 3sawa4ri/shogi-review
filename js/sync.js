@@ -1,9 +1,10 @@
 // 端末どうしの同期。利用者の GitHub の非公開リポジトリに 1 つの JSON ファイルを置き、各端末がそれと合わせる。
 // 利用者が設定でリポジトリと鍵（トークン）を入れたときだけ動く。通信先は api.github.com だけ（AGENTS.md の例外）
-// 同期するもの: 解析済みの局面（正誤記録・タグ・メモを含む）、マインドセットの言葉、消した記録。画像と設定は同期しない
+// 同期するもの: 解析済みの局面（正誤記録・タグ・メモを含む）、マインドセットの言葉、タスクと1日の記録、消した記録。画像と設定（通知の設定を含む）は同期しない
 // 設定は kv の sync = {repo, token}、結果は kv の syncState = {at, ok, msg}
 import { store, emit, onChange } from './store.js';
 import { loadQuotes, saveQuotes } from './mind.js';
+import { loadTasks, saveTasks, loadDays, saveDays } from './tasks.js';
 
 const API = 'https://api.github.com';
 export const SYNC_FILE = 'shogi-lab-sync.json';
@@ -33,6 +34,18 @@ function mergeList(a, b, deleted, pick) {
   return [...m.values()].filter(x => !(deleted[x.id] >= (x.updatedAt || 0))).sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
 }
 
+// 更新日時が新しいほう
+const newer = (x, y) => ((x.updatedAt || 0) >= (y.updatedAt || 0) ? x : y);
+
+// 同じタスクの2つの版をまとめる（中身は新しいほう、プロジェクトの進み具合の記録は両方を合わせる）
+export function mergeTask(a, b) {
+  const base = newer(a, b);
+  if (!(a.log || []).length && !(b.log || []).length) return base;
+  const seen = new Map();
+  for (const x of [...(a.log || []), ...(b.log || [])]) seen.set(x.at, x);
+  return { ...base, log: [...seen.values()].sort((x, y) => x.at - y.at).slice(-400) };
+}
+
 // 2つの同期データを1つにまとめる
 export function mergeDocs(a, b) {
   const deleted = { ...(a.deleted || {}) };
@@ -40,7 +53,9 @@ export function mergeDocs(a, b) {
   return {
     app: 'shogi-lab', kind: 'sync', version: 1,
     positions: mergeList(a.positions, b.positions, deleted, mergePosition),
-    quotes: mergeList(a.quotes, b.quotes, deleted, (x, y) => ((x.updatedAt || 0) >= (y.updatedAt || 0) ? x : y)),
+    quotes: mergeList(a.quotes, b.quotes, deleted, newer),
+    tasks: mergeList(a.tasks, b.tasks, deleted, mergeTask),
+    taskDays: mergeList(a.taskDays, b.taskDays, {}, newer),
     deleted,
   };
 }
@@ -129,7 +144,7 @@ export async function syncState() { return store.kvGet('syncState', null); }
 // この端末の同期データを作る
 async function localDoc() {
   const positions = (await store.all('positions')).filter(p => SHARE.has(p.status));
-  return { app: 'shogi-lab', kind: 'sync', version: 1, positions, quotes: await loadQuotes(), deleted: await store.kvGet('deleted', {}) };
+  return { app: 'shogi-lab', kind: 'sync', version: 1, positions, quotes: await loadQuotes(), tasks: await loadTasks(), taskDays: await loadDays(), deleted: await store.kvGet('deleted', {}) };
 }
 
 // まとめた結果をこの端末に書き込む（変わった件数を返す）
@@ -155,6 +170,9 @@ async function applyLocal(merged) {
   await store.kvSet('deleted', merged.deleted);
   const qs = await loadQuotes();
   if (stableJSON([...qs].sort((x, y) => (x.id < y.id ? -1 : 1))) !== stableJSON(merged.quotes)) { await saveQuotes(merged.quotes); n++; }
+  const byIdOrder = l => [...l].sort((x, y) => (x.id < y.id ? -1 : 1));
+  if (stableJSON(byIdOrder(await loadTasks())) !== stableJSON(merged.tasks)) { await saveTasks(merged.tasks); n++; }
+  if (stableJSON(byIdOrder(await loadDays())) !== stableJSON(merged.taskDays)) { await saveDays(merged.taskDays); n++; }
   return n;
 }
 
@@ -201,7 +219,7 @@ function schedule(ms) {
 // 自動の同期を始める（起動時・局面が変わって1分後・アプリを閉じるとき・開き直したとき）
 export function startSync(name) {
   label = name || label;
-  onChange(kind => { if (kind === 'positions' || kind === 'quotes') schedule(60000); });
+  onChange(kind => { if (kind === 'positions' || kind === 'quotes' || kind === 'tasks') schedule(60000); });
   document.addEventListener('visibilitychange', async () => {
     if (!(await getSyncConfig())) return;
     if (document.visibilityState === 'hidden') { if (dirty) syncNow().catch(() => {}); return; }

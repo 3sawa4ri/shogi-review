@@ -12,6 +12,9 @@ import { renderKifu } from './views/kifu.js';
 import { loadQuotes, saveQuotes, randomQuote } from './mind.js';
 import { esc, catBadge, toast, imageURL, allTags, goto, ls } from './util.js';
 import { inApp, APP_KIND, saveFile, startAutoBackup, runBackup, backupSoon, AUTO_NAME, FOLDER } from './native.js';
+import { renderTasks, homeTaskCard } from './views/tasks.js';
+import { loadTasks, saveTasks, loadDays, saveDays } from './tasks.js';
+import { startNotify } from './notify.js';
 import { syncNow, startSync, getSyncConfig, setSyncConfig, syncState, testRepo } from './sync.js';
 
 const main = document.getElementById('main');
@@ -63,6 +66,7 @@ async function route() {
     else if (name === 'settings') await renderSettings();
     else if (name === 'mind') await renderMind(main, arg, q);
     else if (name === 'kifu') cleanup = await renderKifu(main);
+    else if (name === 'tasks') cleanup = await renderTasks(main, arg);
     else await renderHome();
   } catch (e) {
     console.error(e);
@@ -90,6 +94,7 @@ async function renderHome() {
   main.innerHTML = `<div class="wrap">
     <header class="top"><img src="icons/icon-192.png" alt=""><h1>Waitzkin</h1></header>
     ${installHTML()}
+    ${await homeTaskCard()}
     <p class="sub" id="eng">${engineLine()}</p>
     <a class="big" href="#review"><span>今日の復習<br><span style="font-size:14px;opacity:.8">間隔をあけて出し直す問題</span></span><strong>${due.length}</strong></a>
     <a class="mindcard" href="#mind"><span class="sub">マインドセット</span>${rq ? quoteHTML(rq) : '<span class="sub">心に残った言葉を集めておくと、ここにランダムで1つ出ます。</span>'}<span class="sub more">一覧を開く ›</span></a>
@@ -484,7 +489,7 @@ async function autoAtText() {
 
 // バックアップの中身を作る
 async function backupData(withImages) {
-  const data = { app: 'shogi-lab', version: 1, exportedAt: Date.now(), positions: await store.all('positions'), templates: await store.all('templates'), settings: await getSettings(), quotes: await loadQuotes(), images: [] };
+  const data = { app: 'shogi-lab', version: 1, exportedAt: Date.now(), positions: await store.all('positions'), templates: await store.all('templates'), settings: await getSettings(), quotes: await loadQuotes(), tasks: await loadTasks(), taskDays: await loadDays(), images: [] };
   if (withImages) for (const im of await store.all('images')) data.images.push({ id: im.id, name: im.name, type: im.blob.type, data: await blobToB64(im.blob) });
   return data;
 }
@@ -530,6 +535,14 @@ async function importData(file) {
       for (const x of d.quotes) if (x && x.id) byId.set(x.id, x);
       await saveQuotes([...byId.values()]);
     }
+    // タスクと1日の記録も id ごとに、更新日時が新しいほうを残す
+    const mergeNewer = (cur, inc) => {
+      const m = new Map(cur.map(x => [x.id, x]));
+      for (const x of inc) if (x && x.id && !((m.get(x.id) || {}).updatedAt > (x.updatedAt || 0))) m.set(x.id, x);
+      return [...m.values()];
+    };
+    if (Array.isArray(d.tasks)) await saveTasks(mergeNewer(await loadTasks(), d.tasks));
+    if (Array.isArray(d.taskDays)) await saveDays(mergeNewer(await loadDays(), d.taskDays));
     clearCache();
     toast(`新しく${added}件、上書き${updated}件を読み込みました${kept ? `（端末のほうが新しい${kept}件はそのまま）` : ''}`);
     backupSoon();
@@ -584,6 +597,7 @@ async function boot() {
   await seedLegacy();
   startAutoBackup(() => backupData(false));
   startSync(inApp ? APP_KIND : 'Web版');
+  startNotify();
   window.addEventListener('hashchange', route);
   onChange(kind => {
     if (kind === 'progress') { showProgress(); const e = document.getElementById('eng'); if (e) e.innerHTML = engineLine(); }
@@ -592,7 +606,7 @@ async function boot() {
     if (kind === 'synced') {
       updateBadge(); backupSoon();
       const h = location.hash || '#home';
-      if (h === '#home' || h.startsWith('#list')) route();
+      if (h === '#home' || h.startsWith('#list') || h.startsWith('#tasks')) route();
     }
   });
   const shared = await takeShared();

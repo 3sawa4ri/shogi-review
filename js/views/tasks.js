@@ -2,7 +2,7 @@
 import { esc, toast, goto } from '../util.js';
 import {
   KINDS, REMIND_CHOICES, FOCUS_CHOICES, loadTasks, loadDays, getDay, updateDay, addTask, updateTask, deleteTask, setProgress,
-  getNotifyCfg, setNotifyCfg, dayKey, periodOf, isCurrent, leftovers, sortTasks, bedTimeAt, bedHM, activeDayKey, startKeyFor, hm, fmtDur, dayLabel, pctAt, streak, prevDay, dayStart,
+  getNotifyCfg, setNotifyCfg, dayKey, periodOf, isCurrent, leftovers, sortTasks, bedTimeAt, bedHM, activeDayKey, hm, fmtDur, dayLabel, pctAt, streak, prevDay, dayStart,
 } from '../tasks.js';
 import { askPermission, reschedule, testNotify } from '../notify.js';
 
@@ -84,15 +84,27 @@ async function renderToday(root) {
   return () => clearInterval(iv);
 }
 
-// 就寝の時刻を選ぶ欄（0〜47時。24時より後は翌日の時刻）
-function bedPicker(id, val) {
+// 時刻を選ぶ欄（0〜47時。24時より後は翌日の時刻）。what は読み上げ用の名前（起床・就寝）
+function bedPicker(id, val, what = '就寝') {
   const [h, m] = String(val).split(':').map(Number);
   const hours = Array.from({ length: 48 }, (_, i) => `<option value="${i}"${i === h ? ' selected' : ''}>${i < 24 ? `${i}時` : `${i}時（翌${i - 24}時）`}</option>`).join('');
   const mins = Array.from({ length: 12 }, (_, i) => i * 5).map(x => `<option value="${x}"${x === m ? ' selected' : ''}>${String(x).padStart(2, '0')}分</option>`).join('');
-  return `<span class="bedpick"><select id="${id}H" aria-label="就寝の時">${hours}</select><select id="${id}M" aria-label="就寝の分">${mins}</select></span>`;
+  return `<span class="bedpick"><select id="${id}H" aria-label="${what}の時">${hours}</select><select id="${id}M" aria-label="${what}の分">${mins}</select></span>`;
 }
 
-// 選んだ就寝の時刻を 'HH:MM' に
+// 起床の時刻の初期値（いまの時刻を5分単位に切り捨て、その日の0時から数えた 'HH:MM'）
+const nowHM = (key, now = Date.now()) => bedHM(key, Math.floor(now / 300000) * 300000);
+
+// 起床と就寝の時刻を確かめて返す（おかしければ知らせて null）
+function checkTimes(key, wake, bed) {
+  const wakeAt = bedTimeAt(key, wake), bedAt = bedTimeAt(key, bed), now = Date.now();
+  if (wakeAt > now + 5 * 60000) { toast('起床の時刻が、いまより後になっています'); return null; }
+  if (bedAt <= now) { toast('就寝の時刻はもう過ぎています（24時より後は25時・26時…で選べます）'); return null; }
+  if (bedAt <= wakeAt) { toast('就寝の時刻を、起床より後にしてください'); return null; }
+  return { wakeAt, bedAt };
+}
+
+// 選んだ時刻を 'HH:MM' に
 function pickedBed(id) {
   const h = document.getElementById(id + 'H'), m = document.getElementById(id + 'M');
   return `${h ? h.value : 23}:${String(m ? m.value : 30).padStart(2, '0')}`;
@@ -102,7 +114,9 @@ function pickedBed(id) {
 function dayCardHTML(day, cfg, now) {
   if (!day.bedAt) {
     return `<p class="hello">おはようございます。<br>今日は何時まで起きていますか？</p>
-      <div class="btns">${bedPicker('bed', cfg.bed || '23:30')}<button class="b pri" id="start">今日を始める</button></div>
+      <div class="timerow"><span>起床</span>${bedPicker('wake', nowHM(day.id, now), '起床')}</div>
+      <div class="timerow"><span>就寝</span>${bedPicker('bed', cfg.bed || '23:30')}</div>
+      <div class="btns"><button class="b pri" id="start">今日を始める</button></div>
       <p class="note">24時より後は「25時（翌1時）」のように選べます。決めたら、今日やることを下に書き出しましょう。</p>`;
   }
   const left = day.bedAt - now, total = Math.max(1, day.bedAt - (day.wakeAt || now));
@@ -110,7 +124,7 @@ function dayCardHTML(day, cfg, now) {
   const bed = bedHM(day.id, day.bedAt);
   return `<div class="remain"><span class="sub">${left > 0 ? '就寝まで' : `${bed} を過ぎました`}</span><strong>${left > 0 ? fmtDur(left) : '今日はここまで'}</strong></div>
     <div class="prog" aria-hidden="true"><i style="width:${used}%"></i></div>
-    <p class="sub">${day.wakeAt ? `始めた ${hm(day.wakeAt)}・` : ''}${bed} まで <button class="b small" id="chgBed">時刻を変える</button></p>`;
+    <p class="sub">${day.wakeAt ? `起床 ${bedHM(day.id, day.wakeAt)}・` : ''}${bed} まで <button class="b small" id="chgBed">時刻を変える</button></p>`;
 }
 
 // 通知の設定の欄
@@ -121,7 +135,7 @@ function notifyHTML(cfg) {
       <div class="chips" id="nRem">${REMIND_CHOICES.map(v => `<button class="chip${cfg.remind.includes(v) ? ' on' : ''}" data-v="${v}" aria-pressed="${cfg.remind.includes(v)}">${fmtDur(v * 60000)}前</button>`).join('')}</div>
       <h3>集中の区切り</h3>
       <div class="chips" id="nFoc">${FOCUS_CHOICES.map(v => `<button class="chip${cfg.focus === v ? ' on' : ''}" data-v="${v}" aria-pressed="${cfg.focus === v}">${v ? `${v}分ごと` : 'なし'}</button>`).join('')}</div>
-      <p class="note">始めた時刻から区切りごとに、没頭に戻るための一言と、次にやるひとつを知らせます。</p>
+      <p class="note">起床の時刻から区切りごとに、没頭に戻るための一言と、次にやるひとつを知らせます。</p>
       <div class="btns"><button class="b small" id="nTest">試しに通知する</button></div>
       <p class="note" id="nMsg" aria-live="polite">${globalThis.desktopApp ? 'Windows 版は、アプリを開いている間（最小化してもよい）だけ通知します。' : globalThis.Capacitor ? '' : 'このページを開いている間だけ通知します。'}</p>
     </div>`;
@@ -135,23 +149,24 @@ function bindToday(root, key, main) {
     const b = e.target.closest('button');
     if (!b) return;
     if (b.id === 'start') {
-      const bed = pickedBed('bed'), now = Date.now();
-      const k = startKeyFor(await loadDays(), now), bedAt = bedTimeAt(k, bed);
-      if (bedAt <= now) { toast('その時刻はもう過ぎています（24時より後は25時・26時…で選べます）'); return; }
+      const bed = pickedBed('bed'), t = checkTimes(key, pickedBed('wake'), bed);
+      if (!t) return;
       const cfg = await getNotifyCfg();
       await setNotifyCfg({ ...cfg, bed });
-      await updateDay(k, { wakeAt: now, bedAt });
+      await updateDay(key, t);
       again(); return;
     }
     if (b.id === 'chgBed') {
       const d = await getDay(key);
-      $('#daycard').innerHTML = `<div class="btns">${bedPicker('bed2', d.bedAt ? bedHM(key, d.bedAt) : '23:30')}<button class="b pri" id="setBed">決める</button><button class="b" id="cancelBed">やめる</button></div>`;
+      $('#daycard').innerHTML = `<div class="timerow"><span>起床</span>${bedPicker('wake2', d.wakeAt ? bedHM(key, d.wakeAt) : nowHM(key), '起床')}</div>
+        <div class="timerow"><span>就寝</span>${bedPicker('bed2', d.bedAt ? bedHM(key, d.bedAt) : '23:30')}</div>
+        <div class="btns"><button class="b pri" id="setBed">決める</button><button class="b" id="cancelBed">やめる</button></div>`;
       return;
     }
     if (b.id === 'setBed') {
-      const bedAt = bedTimeAt(key, pickedBed('bed2'));
-      if (bedAt <= Date.now()) { toast('その時刻はもう過ぎています（24時より後は25時・26時…で選べます）'); return; }
-      await updateDay(key, { bedAt }); again(); return;
+      const t = checkTimes(key, pickedBed('wake2'), pickedBed('bed2'));
+      if (!t) return;
+      await updateDay(key, t); again(); return;
     }
     if (b.id === 'cancelBed') { again(); return; }
     if (b.dataset.del) {
@@ -272,7 +287,7 @@ async function renderLog(root) {
       const dn = Object.keys(d.checks || {}).length;
       const moved = tasks.filter(t => t.kind === 'project').map(t => [t, pctAt(t, dayStart(k) + 86400000 - 1) - pctAt(t, dayStart(k) - 1)]).filter(x => x[1]);
       return `<details class="dayrow"${k === today ? ' open' : ''}><summary><strong>${dayLabel(k)}</strong>
-        <span class="sub">${d.bedAt ? `${d.wakeAt ? hm(d.wakeAt) : ''}〜${bedHM(k, d.bedAt)}・` : ''}今日 ${todays.filter(t => t.doneAt).length}/${todays.length}・毎日 ${dn}</span></summary>
+        <span class="sub">${d.bedAt ? `${d.wakeAt ? bedHM(k, d.wakeAt) : ''}〜${bedHM(k, d.bedAt)}・` : ''}今日 ${todays.filter(t => t.doneAt).length}/${todays.length}・毎日 ${dn}</span></summary>
         ${done.length ? `<p>できたこと: ${done.map(t => esc(t.title)).join('、')}</p>` : ''}
         ${dn ? `<p>毎日: ${Object.keys(d.checks).map(id => esc((tasks.find(t => t.id === id) || { title: '（消したタスク）' }).title)).join('、')}</p>` : ''}
         ${moved.length ? `<p>プロジェクト: ${moved.map(([t, v]) => `${esc(t.title)} ${v > 0 ? '+' : ''}${v}%`).join('、')}</p>` : ''}

@@ -26,7 +26,7 @@ let timer = null, busy = false, dirty = false, makeData = null, lastAt = 0;
 export function startAutoBackup(data) {
   if (!inApp) return;
   makeData = data;
-  onChange(kind => { if (kind === 'positions' || kind === 'quotes') schedule(); });
+  onChange(kind => { if (kind === 'positions' || kind === 'quotes' || kind === 'tasks') schedule(); });
   // アプリを閉じる・切り替えるときは待たずに書き出す
   // （一覧からの削除など、知らせが来ない変更もあるので、30分たっていれば変わっていなくても書き出す）
   document.addEventListener('visibilitychange', () => {

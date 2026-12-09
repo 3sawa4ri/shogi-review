@@ -3,13 +3,14 @@
 // 2. エンジンのスレッド（SharedArrayBuffer）に必要な「クロスオリジン分離」のヘッダーを付ける
 //    （GitHub Pages ではヘッダーを設定できないため、ここで付け足す）
 // 3. Android の「共有」から送られた画像を受け取る（manifest の share_target）
+// 4. タスク管理の通知を押したときに画面を開く
 //
 // ファイルを変更したら VER を1つ上げること。
-const VER = 'v30';
+const VER = 'v31';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/store.js', 'js/shogi.js', 'js/tsume.js', 'js/tsume-worker.js', 'js/engine.js', 'js/classify.js', 'js/vision.js',
-  'js/pipeline.js', 'js/srs.js', 'js/util.js', 'js/mind.js', 'js/native.js', 'js/sync.js', 'js/ui/board.js', 'js/views/problem.js', 'js/views/editor.js', 'js/views/mind.js', 'js/views/kifu.js', 'js/kifu.js',
+  'js/pipeline.js', 'js/srs.js', 'js/util.js', 'js/mind.js', 'js/native.js', 'js/sync.js', 'js/ui/board.js', 'js/views/problem.js', 'js/views/editor.js', 'js/views/mind.js', 'js/views/kifu.js', 'js/kifu.js', 'js/tasks.js', 'js/notify.js', 'js/views/tasks.js',
   'js/recognize/img.js', 'js/recognize/reader.js',
   'engine/yaneuraou.tsuyou.js', 'engine/yaneuraou.tsuyou.wasm', 'engine/yaneuraou.tsuyou.worker.js',
   'engine/eval/nn.bin', 'engine/eval/progress.bin',
@@ -91,5 +92,16 @@ self.addEventListener('fetch', e => {
     const res = req.mode === 'navigate' ? ((await net) || hit) : (hit || (await net));
     if (!res) return new Response('オフラインです', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
     return isolate(res);
+  })());
+});
+
+// タスク管理の通知を押したら、開いている画面を前に出してタスクの画面へ（なければ開く）
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil((async () => {
+    const url = new URL('./#tasks', self.registration.scope).href;
+    const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const c of list) { try { await c.focus(); if ('navigate' in c) await c.navigate(url); return; } catch (err) { /* 次へ */ } }
+    await self.clients.openWindow(url);
   })());
 });

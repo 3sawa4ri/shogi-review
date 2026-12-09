@@ -1,0 +1,202 @@
+// タスク管理のデータと、画面や通信を使わない計算（日付の区切り・残り時間・通知の予定）
+// 端末内の kv に保存する（同期とバックアップにも入る）
+//   tasks     タスクの配列 {id, kind, title, period, doneAt, dropped, pct, log:[{at, pct}], endedAt, createdAt, updatedAt}
+//             kind: today（今日）/ daily（毎日）/ month（今月）/ year（今年）/ project（続けるもの。進み具合を％で）
+//             period: today は 'YYYY-MM-DD'、month は 'YYYY-MM'、year は 'YYYY'（daily と project はなし）
+//   taskDays  1日の記録の配列 {id:'YYYY-MM-DD', wakeAt, bedAt, checks:{毎日のタスクのid: 日時}, note, updatedAt}
+//   taskNotify 通知の設定（この端末だけ。同期しない） {on, remind:[就寝の何分前], focus:区切りの分, bed:'HH:MM'}
+import { store, newId, emit, markDeleted } from './store.js';
+
+export const KINDS = { today: '今日', daily: '毎日', month: '今月', year: '今年', project: 'プロジェクト' };
+// 1日の区切り（夜ふかししても、この時刻までは前の日として扱う）
+export const DAY_START_HOUR = 4;
+export const NOTIFY_DEFAULT = { on: false, remind: [120, 60, 30], focus: 90, bed: '23:30' };
+export const REMIND_CHOICES = [180, 120, 60, 30, 15];
+export const FOCUS_CHOICES = [0, 25, 50, 90];
+
+const pad = n => String(n).padStart(2, '0');
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+// その時刻が属する「1日」（朝4時で切り替わる）
+export function dayKey(t = Date.now()) { return ymd(new Date(t - DAY_START_HOUR * 3600000)); }
+
+// 種類ごとの「いまの区切り」
+export function periodOf(kind, t = Date.now()) {
+  const d = dayKey(t);
+  return kind === 'today' ? d : kind === 'month' ? d.slice(0, 7) : kind === 'year' ? d.slice(0, 4) : '';
+}
+
+// 'YYYY-MM-DD' の日の始まり（朝4時）の時刻
+export function dayStart(key) {
+  const [y, m, d] = key.split('-').map(Number);
+  return new Date(y, m - 1, d, DAY_START_HOUR).getTime();
+}
+
+// from より後で、いちばん近い HH:MM の時刻（例: 朝7時に '01:00' なら翌日の1時）
+export function nextTime(hhmm, from = Date.now()) {
+  const [h, m] = String(hhmm).split(':').map(Number);
+  const d = new Date(from);
+  d.setHours(h || 0, m || 0, 0, 0);
+  if (d.getTime() <= from) d.setDate(d.getDate() + 1);
+  return d.getTime();
+}
+
+// 時刻を「23:30」の形に
+export function hm(t) { const d = new Date(t); return `${d.getHours()}:${pad(d.getMinutes())}`; }
+
+// 長さを「5時間12分」「48分」の形に
+export function fmtDur(ms) {
+  const m = Math.max(0, Math.round(ms / 60000));
+  const h = Math.floor(m / 60);
+  return h ? `${h}時間${m % 60 ? `${m % 60}分` : ''}` : `${m}分`;
+}
+
+// 'YYYY-MM-DD' を「12月9日（水）」に
+export function dayLabel(key) {
+  const [y, m, d] = key.split('-').map(Number);
+  return `${m}月${d}日（${'日月火水木金土'[new Date(y, m - 1, d).getDay()]}）`;
+}
+
+// いまの区切りで見せるタスクか（終わった・やめたものも、その区切りの間は見せる）
+export function isCurrent(t, now = Date.now()) {
+  if (t.kind === 'daily' || t.kind === 'project') return !t.endedAt;
+  return t.period === periodOf(t.kind, now);
+}
+
+// 前の区切りのやり残し（今日・今月・今年のタスクで、終わっていない・やめていないもの）
+export function leftovers(tasks, now = Date.now()) {
+  return tasks.filter(t => ['today', 'month', 'year'].includes(t.kind) && !t.doneAt && !t.dropped && t.period < periodOf(t.kind, now));
+}
+
+// 並べる順（作った順。終わったものは下へ）
+export function sortTasks(list) {
+  return [...list].sort((a, b) => (!!a.doneAt - !!b.doneAt) || (a.createdAt || 0) - (b.createdAt || 0));
+}
+
+// 今日まだ済んでいないもの（今日のタスクと、今日チェックしていない毎日のタスク）
+export function undoneToday(tasks, day, now = Date.now()) {
+  const checks = (day && day.checks) || {};
+  return sortTasks(tasks.filter(t => isCurrent(t, now) && ((t.kind === 'today' && !t.doneAt && !t.dropped) || (t.kind === 'daily' && !checks[t.id]))));
+}
+
+// プロジェクトの、ある時刻より前の最後の％
+export function pctAt(t, at) {
+  let v = 0;
+  for (const x of t.log || []) if (x.at <= at) v = x.pct;
+  return v;
+}
+
+// 毎日のタスクが続いている日数（今日まだなら昨日から数える）
+export function streak(t, days, now = Date.now()) {
+  const done = new Set(days.filter(d => d.checks && d.checks[t.id]).map(d => d.id));
+  let n = 0, k = dayKey(now);
+  if (!done.has(k)) k = prevDay(k);
+  while (done.has(k)) { n++; k = prevDay(k); }
+  return n;
+}
+export function prevDay(key) { return dayKey(dayStart(key) - 12 * 3600000); }
+
+// ------------------------------------------------------------ 通知の予定
+
+// 集中を保つための声かけ（ジョッシュ・ウェイツキン『習得への情熱』の考え方から）
+export const FOCUS_MSGS = [
+  ['いま、ひとつのことに入れていますか', '小さな円を描くように、目の前のひとつに絞りましょう。'],
+  ['緊張と回復の波', '区切りです。数分だけ立って体を動かし、深く息をしてから戻りましょう。'],
+  ['進み具合を記録', 'プロジェクトの％を動かすと、次の一歩が見えます。'],
+  ['結果より過程', 'いまの取り組みの質を、ひとつだけ上げてみましょう。'],
+  ['スマホを置いて', 'なんとなく画面を見ていたら、ここで手放して、さっきの続きへ。'],
+  ['自分のきっかけで入り直す', '決まった小さな手順（深呼吸、水を一口）で、もう一度集中に入りましょう。'],
+  ['つまずいた所こそ伸びしろ', 'うまくいかない所に、少し長くとどまってみましょう。'],
+  ['雑音ごと受け入れる', '周りの音や気分を追い払わず、そのまま目の前の作業に戻りましょう。'],
+];
+
+// 残っているものを短く（「A、B ほか2件」）
+function restLine(rest) {
+  if (!rest.length) return '';
+  const names = rest.slice(0, 2).map(t => t.title).join('、');
+  return rest.length > 2 ? `${names} ほか${rest.length - 2}件` : names;
+}
+
+// その日の通知の予定を作る [{id, at, title, body}]（id は 7100 台が残り時間、7200 台が集中の区切り）
+export function planNotifications({ day, tasks, cfg, now = Date.now() }) {
+  if (!cfg || !cfg.on || !day || !day.bedAt || day.bedAt <= now) return [];
+  const out = [];
+  const rest = undoneToday(tasks, day, now);
+  const restBody = rest.length ? `残り: ${restLine(rest)}` : '今日のタスクはすべて済みました。仕上げと回復の時間に。';
+  const remind = [...new Set(cfg.remind || [])].sort((a, b) => b - a);
+  remind.forEach((min, i) => {
+    const at = day.bedAt - min * 60000;
+    if (at > now + 30000) out.push({ id: 7100 + i, at, title: `就寝まで あと${fmtDur(min * 60000)}`, body: restBody });
+  });
+  out.push({ id: 7199, at: day.bedAt, title: '今日はここまで', body: '今日のひとことを残して、明日の自分へ渡しましょう。' });
+  const step = (cfg.focus || 0) * 60000;
+  if (step > 0) {
+    const near = at => out.some(x => Math.abs(x.at - at) < 10 * 60000);
+    const base = Number(String(day.id || '').replace(/\D/g, '')) || 0;
+    for (let i = 1, at = (day.wakeAt || now) + step; at < day.bedAt - 15 * 60000 && i <= 60; i++, at += step) {
+      if (at <= now + 30000 || near(at)) continue;
+      const [title, body] = FOCUS_MSGS[(base + i) % FOCUS_MSGS.length];
+      out.push({ id: 7200 + i, at, title, body: rest.length ? `${body}\n次のひとつ: ${rest[0].title}` : body });
+    }
+  }
+  return out.sort((a, b) => a.at - b.at);
+}
+
+// ------------------------------------------------------------ 保存
+
+export async function loadTasks() { const v = await store.kvGet('tasks', []); return Array.isArray(v) ? v : []; }
+export async function saveTasks(list) { await store.kvSet('tasks', list); emit('tasks', null); }
+export async function loadDays() { const v = await store.kvGet('taskDays', []); return Array.isArray(v) ? v : []; }
+export async function saveDays(list) { await store.kvSet('taskDays', list); emit('tasks', null); }
+export async function getNotifyCfg() { return { ...NOTIFY_DEFAULT, ...(await store.kvGet('taskNotify', {})) }; }
+export async function setNotifyCfg(cfg) { await store.kvSet('taskNotify', cfg); emit('taskNotify', cfg); }
+
+// タスクを1件足す
+export async function addTask(kind, title, now = Date.now()) {
+  const t = { id: newId('t'), kind, title, period: periodOf(kind, now), doneAt: 0, dropped: false, pct: 0, log: [], endedAt: 0, createdAt: now, updatedAt: now };
+  await saveTasks([...(await loadTasks()), t]);
+  return t;
+}
+
+// タスクの一部を変える
+export async function updateTask(id, fields) {
+  const list = await loadTasks();
+  const i = list.findIndex(t => t.id === id);
+  if (i < 0) return null;
+  list[i] = { ...list[i], ...fields, updatedAt: Date.now() };
+  await saveTasks(list);
+  return list[i];
+}
+
+// プロジェクトの進み具合を記録する（同じ日の記録は最後の値だけ残す）
+export async function setProgress(id, pct) {
+  const list = await loadTasks();
+  const t = list.find(x => x.id === id);
+  if (!t) return null;
+  const now = Date.now(), k = dayKey(now);
+  const log = (t.log || []).filter(x => dayKey(x.at) !== k);
+  log.push({ at: now, pct });
+  return updateTask(id, { pct, log: log.slice(-400), doneAt: pct >= 100 ? (t.doneAt || now) : 0 });
+}
+
+// タスクを消す（ほかの端末にも伝わるよう記録する）
+export async function deleteTask(id) {
+  await markDeleted(id);
+  await saveTasks((await loadTasks()).filter(t => t.id !== id));
+}
+
+// 1日の記録を読む（なければ空の記録）
+export async function getDay(key = dayKey()) {
+  return (await loadDays()).find(d => d.id === key) || { id: key, wakeAt: 0, bedAt: 0, checks: {}, note: '', updatedAt: 0 };
+}
+
+// 1日の記録の一部を変える
+export async function updateDay(key, fields) {
+  const list = await loadDays();
+  const i = list.findIndex(d => d.id === key);
+  const cur = i >= 0 ? list[i] : { id: key, wakeAt: 0, bedAt: 0, checks: {}, note: '' };
+  const next = { ...cur, ...fields, updatedAt: Date.now() };
+  if (i >= 0) list[i] = next; else list.push(next);
+  await saveDays(list);
+  return next;
+}

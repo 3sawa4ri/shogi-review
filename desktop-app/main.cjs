@@ -18,6 +18,9 @@ const TYPES = {
 // アプリ名を Waitzkin に変えても、データは旧名のフォルダ（%APPDATA%\局面復習帳）のまま使い続ける
 app.setPath('userData', path.join(app.getPath('appData'), '局面復習帳'));
 
+// Windows の通知（タスク管理の残り時間など）に、このアプリの名前とアイコンを出すため
+if (process.platform === 'win32') app.setAppUserModelId('io.github.sawa4ri.shogireview');
+
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }]);
 
 // app://local/... のファイルを返す

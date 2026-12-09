@@ -2,7 +2,7 @@
 // - Android アプリ版: 端末の予約通知（アプリを閉じていても届く）。Capacitor の LocalNotifications を使う
 // - Windows 版・Web 版: アプリ（ページ）を開いている間だけ、時刻になったら通知を出す
 import { onChange } from './store.js';
-import { loadTasks, getDay, getNotifyCfg, planNotifications, dayKey } from './tasks.js';
+import { loadTasks, getDay, getNotifyCfg, planNotifications, activeDayKey } from './tasks.js';
 
 const inAndroid = !!(globalThis.Capacitor && globalThis.Capacitor.isNativePlatform && globalThis.Capacitor.isNativePlatform());
 const LN = 'LocalNotifications';
@@ -59,7 +59,7 @@ export async function applyPlan(list) {
 // 今の記録と設定から、今日の通知を入れ直す
 export async function reschedule() {
   const cfg = await getNotifyCfg();
-  const plan = planNotifications({ day: await getDay(dayKey()), tasks: await loadTasks(), cfg });
+  const plan = planNotifications({ day: await getDay(await activeDayKey()), tasks: await loadTasks(), cfg });
   await applyPlan(plan);
   return plan;
 }

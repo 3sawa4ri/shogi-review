@@ -28,7 +28,10 @@ jobs:
           node-version: 24
       - name: 作る
         working-directory: desktop-app
+        shell: bash
         run: |
+          # アプリ内の更新で「今の版」と比べるため、作ったコミットを入れておく
+          echo "{\"sha\":\"$GITHUB_SHA\"}" > build-info.json
           npm ci
           npm run dist
       - name: 成果物に置く

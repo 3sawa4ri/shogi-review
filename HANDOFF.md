@@ -316,7 +316,15 @@ PC でも Chrome の保存領域に頼らず、スマホのアプリ版と同じ
 - main に Web 版や desktop-app/ の変更が入るたびに、リリース「windows-app」の exe を差し替える。
   ダウンロード先はいつも同じ: https://github.com/3sawa4ri/shogi-review/releases/download/windows-app/kyokumen-fukushucho-setup.exe
 - 署名していないので、初回は「Windows によって PC が保護されました」→「詳細情報」→「実行」が要る
-- 新しい版は、同じ exe を入れ直すだけ（データは残る）
+- 新しい版は、設定の「更新を確かめる」→「更新する」で入る（2026-12-12〜）。この仕組みが入る前の版だけは、同じ exe を手で入れ直す（データは残る）
+
+### アプリ内の更新（2026-12-12〜）
+- Actions が作るとき、作ったコミットを `desktop-app/build-info.json` に書いてアプリに入れる
+- 「更新を確かめる」で `main.cjs` が GitHub のリリース「windows-app」を見て、リリースのコミットが自分と違えば新しい版ありとする
+  （番号はリリース名「Windows版（vNN）」から）。手元で作った版（build-info.json なし）はいつも「新しい版あり」になる
+- 「更新する」で exe を一時フォルダに取ってきて `/S --updated --force-run` で起動し、アプリは閉じる。
+  画面なしで前と同じ場所に上書きし、終わると起動し直す（electron-updater と同じ指定）。ブラウザを通さないので SmartScreen の警告は出にくい
+- 外への通信はこのボタンを押したときだけ（AGENTS.md の例外）。古い殻（`desktopApp.updateCheck` がない版）ではボタンを出さない
 
 ### 手元で動かす
 ```

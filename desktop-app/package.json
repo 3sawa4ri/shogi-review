@@ -14,7 +14,7 @@
   "build": {
     "appId": "io.github.sawa4ri.shogireview",
     "productName": "Waitzkin",
-    "files": ["main.cjs", "preload.cjs", "www/**/*"],
+    "files": ["main.cjs", "preload.cjs", "build-info.json", "www/**/*"],
     "directories": { "output": "dist" },
     "win": { "icon": "../icons/icon-512.png", "artifactName": "kyokumen-fukushucho-setup.${ext}" },
     "nsis": { "oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true, "deleteAppDataOnUninstall": false, "shortcutName": "Waitzkin" }

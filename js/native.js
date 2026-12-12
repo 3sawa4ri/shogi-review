@@ -65,6 +65,24 @@ export async function runBackup() {
   } finally { busy = false; }
 }
 
+// アプリの中から新しい版に更新できるか（古い殻のままなら false）
+export const canUpdateApp = !!(desktop && desktop.updateCheck);
+
+// 新しい版があるか確かめる（{ latest: 番号, newer: 真偽 }）
+export async function checkAppUpdate() {
+  return desktop.updateCheck().catch(e => { throw cleanErr(e); });
+}
+
+// 新しい版を入れる（onProgress にダウンロードの % を渡す）。終わるとアプリが起動し直す
+export async function installAppUpdate(onProgress) {
+  return desktop.updateInstall(onProgress).catch(e => { throw cleanErr(e); });
+}
+
+// アプリ側のエラーの文言から、画面に出さない前置きを取る
+function cleanErr(e) {
+  return new Error(String(e && e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
+}
+
 // 他のアプリから共有された画像を取り出す（File の配列）
 export async function takeNativeShared() {
   if (!inAndroid) return [];

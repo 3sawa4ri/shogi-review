@@ -6,6 +6,8 @@
 const { app, BrowserWindow, protocol, ipcMain, shell, Menu } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs/promises');
+const os = require('node:os');
+const { spawn } = require('node:child_process');
 
 const WWW = path.join(__dirname, 'www');
 const ORIGIN = 'app://local';
@@ -60,6 +62,59 @@ ipcMain.handle('save', async (e, { name, text, overwrite }) => {
   const n = overwrite ? name : await freeName(dir, name);
   await fs.writeFile(path.join(dir, n), text, 'utf8');
   return { name: n, path: path.join(dir, n) };
+});
+
+// ---- アプリ内の更新（設定の「更新を確かめる」） ----
+// GitHub のリリース「windows-app」（Actions が main の更新ごとに作り直す）と、このアプリを作ったコミットを比べる。
+// 外への通信は、利用者がボタンを押したときのこの問い合わせとダウンロードだけ（AGENTS.md の例外）
+const RELEASE_API = 'https://api.github.com/repos/3sawa4ri/shogi-review/releases/tags/windows-app';
+const SETUP_NAME = 'kyokumen-fukushucho-setup.exe';
+
+// このアプリを作ったコミット（Actions が build-info.json に書く。手元で作ったものは空）
+async function builtSha() {
+  try { return JSON.parse(await fs.readFile(path.join(__dirname, 'build-info.json'), 'utf8')).sha || ''; } catch (e) { return ''; }
+}
+
+// リリースの情報を取ってくる
+async function fetchRelease() {
+  const res = await fetch(RELEASE_API, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Waitzkin' } });
+  if (!res.ok) throw new Error('リリースを確かめられませんでした（' + res.status + '）');
+  const r = await res.json();
+  const asset = (r.assets || []).find(a => a.name === SETUP_NAME && a.state === 'uploaded');
+  if (!asset) throw new Error('新しい版を準備中です。数分後にもう一度押してください');
+  const m = String(r.name || '').match(/v(\d+)/);
+  return { sha: r.target_commitish || '', ver: m ? m[1] : '', url: asset.browser_download_url, size: asset.size };
+}
+
+// 新しい版があるか（latest は sw.js の VER の番号）
+ipcMain.handle('update-check', async () => {
+  const [r, sha] = await Promise.all([fetchRelease(), builtSha()]);
+  return { latest: r.ver, newer: !sha || sha !== r.sha };
+});
+
+// 新しいインストーラーを取ってきて、上書きで入れてから起動し直す（データは %APPDATA% にあるので残る）
+ipcMain.handle('update-install', async e => {
+  const r = await fetchRelease();
+  const res = await fetch(r.url, { headers: { 'User-Agent': 'Waitzkin' } });
+  if (!res.ok || !res.body) throw new Error('ダウンロードできませんでした（' + res.status + '）');
+  const dir = path.join(os.tmpdir(), 'waitzkin-update');
+  await fs.mkdir(dir, { recursive: true });
+  const file = path.join(dir, SETUP_NAME);
+  const out = await fs.open(file, 'w');
+  let got = 0, last = -1;
+  try {
+    for await (const chunk of res.body) {
+      await out.write(chunk);
+      got += chunk.length;
+      const pct = r.size ? Math.floor(got * 100 / r.size) : 0;
+      if (pct !== last) { last = pct; e.sender.send('update-progress', pct); }
+    }
+  } finally { await out.close(); }
+  if (r.size && got !== r.size) throw new Error('ダウンロードが途中で切れました。もう一度押してください');
+  // /S: 画面なしで前と同じ場所に入れる。--updated / --force-run: 更新として入れ、終わったら起動する（electron-updater と同じ指定）
+  spawn(file, ['/S', '--updated', '--force-run'], { detached: true, stdio: 'ignore' }).unref();
+  setTimeout(() => app.quit(), 500);
+  return true;
 });
 
 // 窓を開く

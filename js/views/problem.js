@@ -9,6 +9,7 @@ import { next as srsNext, dueLabel } from '../srs.js';
 import { reanalyze } from '../pipeline.js';
 import { loadQuotes, pickFor, linkQuote } from '../mind.js';
 import { quoteHTML } from './mind.js';
+import { altLines, openMateTree } from './mate-tree.js';
 import { esc, catBadge, toast, copyText, imageURL, allTags, goto, ls } from '../util.js';
 
 export async function renderProblem(root, id, { review = null } = {}) {
@@ -34,7 +35,7 @@ export async function renderProblem(root, id, { review = null } = {}) {
   const $ = s => root.querySelector(s);
   const view = new BoardView($('#stage'));
   let pos, node, practice = false, recorded = false, done = false, busy = false, timer = null, vis = null, learned = false, work = null;
-  let mode = ls.get('tq-mode', 'main');
+  let mode = ls.get('tq-mode', 'main'), alts = [];
   const input = new MoveInput(view, m => submit(m));
 
   const say = (t, kind) => { const m = $('#msg'); m.textContent = t; m.className = 'msg' + (kind ? ' ' + kind : ''); view.feedback(kind); };
@@ -117,6 +118,7 @@ export async function renderProblem(root, id, { review = null } = {}) {
           hit = { m: usi, j: before.moveJa(m), d: r.d };
         }
         alt = true;
+        hit.found = Date.now(); // 解く途中で見つけた別解の印（答えの欄・樹形図に出す）
         node.push(hit); learned = true; // 新しく見つかった詰み手順を答えの木に足す（詰ませたら保存）
       } else apply(m);
       if (!hit.d.length) { node = null; finish(true, alt); return; }
@@ -251,7 +253,7 @@ export async function renderProblem(root, id, { review = null } = {}) {
     done = true;
     if (ok) say(alt ? '正解！（解答とは別の詰み手順です）' : practice ? '変化も正解！' : recorded ? '正解！（記録は最初の挑戦のみ）' : '正解！', 'good');
     else say('その手は正解ではありません', 'bad');
-    const keep = ok && learned && work ? { answer: work } : {}; // 新しく見つかった詰み手順を、次回からの正解として残す
+    const keep = learned && work ? { answer: work } : {}; // 新しく見つかった詰み手順を、次回からの正解・別解として残す（その先で間違えても、確かめた手は残す）
     learned = false;
     if (!recorded && !practice) record(ok, keep);
     else if (keep.answer) updatePosition(p.id, keep).then(x => { if (x) p = x; });
@@ -278,7 +280,14 @@ export async function renderProblem(root, id, { review = null } = {}) {
     if (!a) { box.innerHTML = '答えのデータがありません'; return; }
     if (a.type === 'tree') {
       const vs = a.variations || [];
-      box.innerHTML = `${esc(a.answerJa)}` + (vs.length ? `<div class="vars"><span>変化</span>${vs.map((v, i) => `<button class="var" data-var="${i}"><em>${esc(v.ply)}手目</em> ${esc(v.line)}<i>${esc(v.len)}手・解く</i></button>`).join('')}</div>` : '');
+      const t = work || a; // 解く途中で書き足した別解も出す（保存は非同期のため）
+      const al = altLines(t.tree), shown = [...al.filter(x => x.found), ...al.filter(x => !x.found)].slice(0, 30).sort((x, y) => x.ply - y.ply);
+      alts = shown;
+      box.innerHTML = `${esc(a.answerJa)}` + (vs.length ? `<div class="vars"><span>変化</span>${vs.map((v, i) => `<button class="var" data-var="${i}"><em>${esc(v.ply)}手目</em> ${esc(v.line)}<i>${esc(v.len)}手・解く</i></button>`).join('')}</div>` : '')
+        + (shown.length ? `<div class="vars"><span>別解（攻め方の別の詰み手）${al.length > shown.length ? `　ほか${al.length - shown.length}件は樹形図で` : ''}</span>${shown.map((v, i) => v.path
+          ? `<button class="var" data-alt="${i}"><em>${esc(v.ply)}手目${v.after ? `（${esc(v.after)}のあと）` : ''}${v.found ? '・見つけた手' : ''}</em> ${esc(v.line)}${v.open ? ' …' : ''}<i>${v.open ? '' : esc(v.len) + '手・'}解く</i></button>`
+          : `<div class="var"><em>${esc(v.ply)}手目${v.after ? `（${esc(v.after)}のあと）` : ''}${v.found ? '・見つけた手' : ''}</em> ${esc(v.line)}<i>${esc(v.len)}手</i></div>`).join('')}</div>` : '')
+        + '<div class="btns" style="margin-top:10px"><button class="b small" data-tree>樹形図で見る</button></div>';
     } else if (a.type === 'vision') {
       box.innerHTML = `最初の評価値は${esc(evText(a.base))}。目標は${esc(evText(a.base + a.goal))}以上です。<small>上位の候補手は右の表のとおりです</small>`;
     } else if (a.type === 'candidates') {
@@ -290,7 +299,10 @@ export async function renderProblem(root, id, { review = null } = {}) {
     }
     renderSide(true);
     if (!play) return;
-    if (!recorded && !practice) record(false);
+    const keep = learned && work ? { answer: work } : {}; // 途中で見つけた別解は残す
+    learned = false;
+    if (!recorded && !practice) record(false, keep);
+    else if (keep.answer) updatePosition(p.id, keep).then(x => { if (x) p = x; });
     pos = Position.fromSFEN(p.sfen); view.last = -1; view.set(pos); done = true; node = null;
     const pv = a.type === 'tree' ? a.solution : a.type === 'candidates' || a.type === 'vision' ? (a.lines[0] || {}).pv || [] : a.pv || [];
     say('正解手順を再生しています');
@@ -304,12 +316,12 @@ export async function renderProblem(root, id, { review = null } = {}) {
     }, 850);
   }
 
-  function practiceVar(i) {
-    const v = (p.answer.variations || [])[i];
-    if (!v) return;
+  // 変化（v = 保存済みの変化）または別解（v = altLines の1件）の局面から解く
+  function practiceVar(i, v = (p.answer.variations || [])[i]) {
+    if (!v || !v.path) return;
     clearInterval(timer); timer = null;
     pos = Position.fromSFEN(p.sfen);
-    work = structuredClone(p.answer); learned = false;
+    work = structuredClone(work || p.answer); learned = false;
     let nodes = work.tree, a = null;
     for (let k = 0; k < v.path.length; k++) {
       const mv = v.path[k];
@@ -317,7 +329,7 @@ export async function renderProblem(root, id, { review = null } = {}) {
       apply(pos.findMove(mv));
     }
     node = nodes; practice = true; done = false; busy = false;
-    say(`変化：${v.line.split(' ')[0]} と応じた局面です。続きを詰ませてください`);
+    say(i < 0 ? `別解：${v.line.split(' ').slice(0, 2).join(' ')} の局面です。続きを詰ませてください` : `変化：${v.line.split(' ')[0]} と応じた局面です。続きを詰ませてください`);
     $('#stage').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
@@ -409,7 +421,11 @@ export async function renderProblem(root, id, { review = null } = {}) {
   $('#show').addEventListener('click', () => { if (p.status === 'ready') showAnswer(true); });
   if (review) $('#next').addEventListener('click', () => review.next());
   root.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => { mode = b.dataset.mode; ls.set('tq-mode', mode); renderMode(); }));
-  $('#ans').addEventListener('click', e => { const v = e.target.closest('[data-var]'); if (v) practiceVar(+v.dataset.var); });
+  $('#ans').addEventListener('click', e => {
+    const v = e.target.closest('[data-var]'); if (v) { practiceVar(+v.dataset.var); return; }
+    const al = e.target.closest('[data-alt]'); if (al) { practiceVar(-1, alts[+al.dataset.alt]); return; }
+    if (e.target.closest('[data-tree]')) { const a = answerOf(); if (a.type === 'tree') openMateTree(p.sfen, (work || a).tree); }
+  });
 
   start();
   renderSide();

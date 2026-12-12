@@ -488,14 +488,15 @@ async function checkAppUpdateUI() {
       installing = true;
       say('新しい版をダウンロードしています…');
       await installAppUpdate(p => say(`新しい版をダウンロードしています…（${p}%）`));
-      say('新しい版を入れています。終わると自動で起動し直します');
+      say(APP_KIND === 'Windows版' ? '新しい版を入れています。終わると自動で起動し直します' : '開いた画面で「更新」を押してください。終わったらアプリを開き直します');
+      if (APP_KIND !== 'Windows版') installing = false;
       return;
     }
     say('確かめています…');
     const r = await checkAppUpdate();
     if (!r.newer) { say('最新の版です'); return; }
     btn.dataset.ready = '1'; btn.textContent = '更新する';
-    say(`新しい版（${r.latest || '番号不明'}）があります。「更新する」を押すと入れて起動し直します（データは残ります）`);
+    say(`新しい版（${r.latest || '番号不明'}）があります。「更新する」を押すと入れます（データは残ります）`);
   } catch (e) {
     installing = false;
     say(e.message || '確かめられませんでした（通信を確かめてください）');

@@ -66,16 +66,46 @@ export async function runBackup() {
 }
 
 // アプリの中から新しい版に更新できるか（古い殻のままなら false）
-export const canUpdateApp = !!(desktop && desktop.updateCheck);
+export const canUpdateApp = !!(desktop && desktop.updateCheck)
+  || (inAndroid && (globalThis.Capacitor.PluginHeaders || []).some(h => h && h.name === 'Updater'));
+
+// Android: GitHub のリリース「android-app」（Actions が main の更新ごとに作り直す）
+const ANDROID_RELEASE = 'https://api.github.com/repos/3sawa4ri/shogi-review/releases/tags/android-app';
+const APK_NAME = 'waitzkin.apk';
+
+// Android: リリースの情報を取ってくる
+async function androidRelease() {
+  let res;
+  try { res = await fetch(ANDROID_RELEASE, { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' }); } catch (e) { throw new Error('確かめられませんでした（通信を確かめてください）'); }
+  if (!res.ok) throw new Error('リリースを確かめられませんでした（' + res.status + '）');
+  const r = await res.json();
+  const asset = (r.assets || []).find(a => a.name === APK_NAME && a.state === 'uploaded');
+  if (!asset) throw new Error('新しい版を準備中です。数分後にもう一度押してください');
+  const m = String(r.name || '').match(/v(\d+)/);
+  return { sha: r.target_commitish || '', ver: m ? m[1] : '', url: asset.browser_download_url, size: asset.size };
+}
+
+// Android: このアプリを作ったコミット（Actions が build-info.json に書く。PC で作ったものは空）
+async function androidBuiltSha() {
+  try { return (await (await fetch('build-info.json', { cache: 'no-store' })).json()).sha || ''; } catch (e) { return ''; }
+}
 
 // 新しい版があるか確かめる（{ latest: 番号, newer: 真偽 }）
 export async function checkAppUpdate() {
-  return desktop.updateCheck().catch(e => { throw cleanErr(e); });
+  if (desktop) return desktop.updateCheck().catch(e => { throw cleanErr(e); });
+  const [r, sha] = await Promise.all([androidRelease(), androidBuiltSha()]);
+  return { latest: r.ver, newer: !sha || sha !== r.sha };
 }
 
-// 新しい版を入れる（onProgress にダウンロードの % を渡す）。終わるとアプリが起動し直す
+// 新しい版を入れる（onProgress にダウンロードの % を渡す）。
+// Windows は入れ終わると起動し直す。Android はインストール画面が開くので「更新」を押してもらう
 export async function installAppUpdate(onProgress) {
-  return desktop.updateInstall(onProgress).catch(e => { throw cleanErr(e); });
+  if (desktop) return desktop.updateInstall(onProgress).catch(e => { throw cleanErr(e); });
+  const r = await androidRelease();
+  const tick = setInterval(async () => {
+    try { const p = await self.Capacitor.nativePromise('Updater', 'progress', {}); if (onProgress) onProgress(p.pct); } catch (e) { /* 進み具合は出せなくてもよい */ }
+  }, 500);
+  try { await self.Capacitor.nativePromise('Updater', 'install', { url: r.url, size: r.size }); } catch (e) { throw cleanErr(e); } finally { clearInterval(tick); }
 }
 
 // アプリ側のエラーの文言から、画面に出さない前置きを取る

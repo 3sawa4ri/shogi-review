@@ -245,7 +245,20 @@ Capacitor で同じ HTML/JS を APK に包んだ。Web 版（GitHub Pages）も�
   自動バックアップは局面が変わって20秒後・アプリを閉じたとき・設定の「今すぐバックアップ」で `自動バックアップ.json` を上書き。
   最初から入っている問題（legacy）しかないときは書き出さない。入れ直すと前のファイルに上書きできず「(1)」つきの別名になる
 - `SharePlugin.java`：他のアプリの「共有」から画像を受け取る（manifest の SEND / SEND_MULTIPLE）。画面側は `takeShared()`
-- 設定のバージョン欄はアプリ版では「アプリ版（sw.js の VER の番号）」。更新は新しい APK を入れて行う
+- 設定のバージョン欄はアプリ版では「アプリ版（sw.js の VER の番号）」。更新は設定の「更新を確かめる」→「更新する」（下の「アプリ内の更新」）
+- APK の版の番号（versionCode）は sw.js の VER の数字（build.gradle が読む）。PC で作っても GitHub で作っても同じ
+
+### アプリ内の更新（2026-12-12〜）
+- GitHub Actions（`.github/workflows/android-app.yml`）が main の更新ごとに APK を作り、リリース「android-app」の `waitzkin.apk` を差し替える
+- 署名は利用者の PC の `debug.keystore`（Android Studio ▶ と同じ鍵）。Secrets の `ANDROID_DEBUG_KEYSTORE` に base64 で預けてある。
+  鍵が違うと上書きできない（インストール画面で失敗するだけで、データは消えない）。Actions のログ「鍵を用意する」に鍵の SHA256 が出る
+- 鍵の預け方（PC の PowerShell で1回だけ）:
+  `[Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:USERPROFILE\.android\debug.keystore")) | Set-Clipboard`
+  → GitHub のリポジトリ → Settings → Secrets and variables → Actions → New repository secret、名前 `ANDROID_DEBUG_KEYSTORE`、値に貼り付け
+- 「更新を確かめる」: `js/native.js` がリリースのコミットと、アプリに入っている `build-info.json`（Actions が書く）を比べる。PC で作った APK には build-info.json がないので、いつも「新しい版あり」になる
+- 「更新する」: `UpdaterPlugin.java` が APK をアプリのキャッシュに取ってきて、Android のインストール画面を開く（「更新」を押すのは利用者。ストア外のアプリなので省けない）。
+  最初の1回は「この提供元のアプリを許可」の画面を開くので、オンにして戻り、もう一度押す
+- この仕組みが入る前の APK には UpdaterPlugin がないので、ボタンは出ない。一度だけ PC から ▶ で入れる
 
 ### APK の作り方（Windows の PC）
 ```
@@ -325,6 +338,7 @@ PC でも Chrome の保存領域に頼らず、スマホのアプリ版と同じ
 - 「更新する」で exe を一時フォルダに取ってきて `/S --updated --force-run` で起動し、アプリは閉じる。
   画面なしで前と同じ場所に上書きし、終わると起動し直す（electron-updater と同じ指定）。ブラウザを通さないので SmartScreen の警告は出にくい
 - 外への通信はこのボタンを押したときだけ（AGENTS.md の例外）。古い殻（`desktopApp.updateCheck` がない版）ではボタンを出さない
+- Android アプリ版の同じ仕組みは「Android アプリ版」→「アプリ内の更新」
 
 ### 手元で動かす
 ```

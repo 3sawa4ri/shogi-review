@@ -1,7 +1,7 @@
 // タスク管理の画面（#tasks: 今日の流れ、#tasks/log: 振り返り）
-import { esc, toast, goto } from '../util.js';
+import { esc, toast, goto, ls } from '../util.js';
 import {
-  KINDS, REMIND_CHOICES, FOCUS_CHOICES, loadTasks, loadDays, getDay, updateDay, addTask, updateTask, deleteTask, setProgress,
+  KINDS, REMIND_CHOICES, FOCUS_CHOICES, loadTasks, loadDays, getDay, updateDay, addTask, updateTask, deleteTask, setProgress, reorderTasks, moveInOrder, parseTags,
   getNotifyCfg, setNotifyCfg, dayKey, periodOf, isCurrent, leftovers, sortTasks, bedTimeAt, bedHM, activeDayKey, hm, fmtDur, dayLabel, pctAt, streak, prevDay, dayStart,
 } from '../tasks.js';
 import { askPermission, reschedule, testNotify } from '../notify.js';
@@ -27,6 +27,16 @@ export async function renderTasks(root, arg) {
 
 // ------------------------------------------------------------ 今日の画面
 let tick = null;
+let editing = null; // 直している途中のタスクの id（描き直しても開いたままにする）
+
+// タスクを直す欄（名前・タグ・並べ替え）
+function editRowHTML(t) {
+  return `<li class="tedit" data-id="${esc(t.id)}">
+    <input type="text" class="eTitle" value="${esc(t.title)}" aria-label="名前" autocomplete="off">
+    <input type="text" class="eTags" value="${esc((t.tags || []).join(' '))}" placeholder="タグ（空白で区切る）" aria-label="タグ" list="taskTagList" autocomplete="off">
+    <div class="btns"><button class="b small" data-move="-1" aria-label="上へ">↑ 上へ</button><button class="b small" data-move="1" aria-label="下へ">↓ 下へ</button>
+      <span style="flex:1"></span><button class="b small pri" data-save="1">保存</button><button class="b small" data-cancel="1">やめる</button></div></li>`;
+}
 async function renderToday(root) {
   const now = Date.now(), key = await activeDayKey(now);
   const [tasks, day, cfg] = [await loadTasks(), await getDay(key), await getNotifyCfg()];
@@ -35,14 +45,18 @@ async function renderToday(root) {
   const of = k => sortTasks(cur.filter(t => t.kind === k && !t.dropped));
   const checks = day.checks || {};
   const count = k => { const l = of(k); return `<span class="sub">${l.filter(t => (k === 'daily' ? checks[t.id] : t.doneAt)).length}/${l.length}</span>`; };
+  const tagsHTML = t => ((t.tags || []).length ? ` <span class="ttags">${t.tags.map(x => `<span class="ttag">${esc(x)}</span>`).join('')}</span>` : '');
+  const editBtn = t => `<button class="x" data-edit="${esc(t.id)}" aria-label="「${esc(t.title)}」を直す">✎</button>`;
   const row = t => {
+    if (editing === t.id) return editRowHTML(t);
     const on = t.kind === 'daily' ? !!checks[t.id] : !!t.doneAt;
-    return `<li class="trow${on ? ' done' : ''}"><label class="chk"><input type="checkbox" data-check="${esc(t.id)}"${on ? ' checked' : ''}><span>${esc(t.title)}</span></label>${delBtn(t)}</li>`;
+    return `<li class="trow${on ? ' done' : ''}" data-id="${esc(t.id)}"><label class="chk"><input type="checkbox" data-check="${esc(t.id)}"${on ? ' checked' : ''}><span>${esc(t.title)}${tagsHTML(t)}</span></label>${editBtn(t)}${delBtn(t)}</li>`;
   };
   const delBtn = t => `<button class="x" data-del="${esc(t.id)}" aria-label="「${esc(t.title)}」を${t.kind === 'daily' ? 'やめる' : '消す'}">×</button>`;
   const proj = t => {
+    if (editing === t.id) return editRowHTML(t);
     const since = t.pct - pctAt(t, dayStart(key));
-    return `<li class="prow"><div class="ph"><span>${esc(t.title)}</span><strong>${t.pct || 0}%</strong>${delBtn(t)}</div>
+    return `<li class="prow" data-id="${esc(t.id)}"><div class="ph"><span>${esc(t.title)}${tagsHTML(t)}</span><strong>${t.pct || 0}%</strong>${editBtn(t)}${delBtn(t)}</div>
       <input type="range" min="0" max="100" step="5" value="${t.pct || 0}" data-pct="${esc(t.id)}" aria-label="${esc(t.title)}の進み具合">
       <span class="sub">${since > 0 ? `今日 +${since}%` : since < 0 ? `今日 ${since}%` : '今日はまだ'}${t.pct >= 100 ? '・完了' : ''}</span></li>`;
   };
@@ -67,6 +81,7 @@ async function renderToday(root) {
     <ul class="tl">${of('month').map(row).join('')}</ul>${addRow('month')}
     <h2>今年のタスク <span class="sub">${key.slice(0, 4)}年</span> ${count('year')}</h2>
     <ul class="tl">${of('year').map(row).join('')}</ul>${addRow('year')}
+    <datalist id="taskTagList">${[...new Set(tasks.flatMap(t => t.tags || []))].map(x => `<option value="${esc(x)}">`).join('')}</datalist>
     <h2>今日のひとこと</h2>
     <textarea id="note" class="prose" placeholder="何に没頭できたか、どこで流されたか、明日はどうするか">${esc(day.note || '')}</textarea>
     <p class="note" id="noteMsg" aria-live="polite"></p>
@@ -110,12 +125,25 @@ function pickedBed(id) {
   return `${h ? h.value : 23}:${String(m ? m.value : 30).padStart(2, '0')}`;
 }
 
+// 選びかけの時刻（決める前にタスクを書いて画面が描き直されても、選んだ時刻を残す）{key, wake, bed, editing}
+function getDraft(key) { try { const d = JSON.parse(ls.get('taskTimeDraft', 'null')); return d && d.key === key ? d : null; } catch (e) { return null; } }
+function setDraft(d) { ls.set('taskTimeDraft', d ? JSON.stringify(d) : 'null'); }
+
+// 時刻を直す欄（始めたあと）
+function editTimesHTML(key, d, draft) {
+  return `<div class="timerow"><span>起床</span>${bedPicker('wake2', draft ? draft.wake : d.wakeAt ? bedHM(key, d.wakeAt) : nowHM(key), '起床')}</div>
+    <div class="timerow"><span>就寝</span>${bedPicker('bed2', draft ? draft.bed : d.bedAt ? bedHM(key, d.bedAt) : '23:30')}</div>
+    <div class="btns"><button class="b pri" id="setBed">決める</button><button class="b" id="cancelBed">やめる</button></div>`;
+}
+
 // 上の帯（起きている時間の設定と、残り時間）
 function dayCardHTML(day, cfg, now) {
+  const draft = getDraft(day.id);
+  if (day.bedAt && draft && draft.editing) return editTimesHTML(day.id, day, draft);
   if (!day.bedAt) {
     return `<p class="hello">おはようございます。<br>今日は何時まで起きていますか？</p>
-      <div class="timerow"><span>起床</span>${bedPicker('wake', nowHM(day.id, now), '起床')}</div>
-      <div class="timerow"><span>就寝</span>${bedPicker('bed', cfg.bed || '23:30')}</div>
+      <div class="timerow"><span>起床</span>${bedPicker('wake', draft ? draft.wake : nowHM(day.id, now), '起床')}</div>
+      <div class="timerow"><span>就寝</span>${bedPicker('bed', draft ? draft.bed : cfg.bed || '23:30')}</div>
       <div class="btns"><button class="b pri" id="start">今日を始める</button></div>
       <p class="note">24時より後は「25時（翌1時）」のように選べます。決めたら、今日やることを下に書き出しましょう。</p>`;
   }
@@ -154,21 +182,41 @@ function bindToday(root, key, main) {
       const cfg = await getNotifyCfg();
       await setNotifyCfg({ ...cfg, bed });
       await updateDay(key, t);
+      setDraft(null);
       again(); return;
     }
     if (b.id === 'chgBed') {
       const d = await getDay(key);
-      $('#daycard').innerHTML = `<div class="timerow"><span>起床</span>${bedPicker('wake2', d.wakeAt ? bedHM(key, d.wakeAt) : nowHM(key), '起床')}</div>
-        <div class="timerow"><span>就寝</span>${bedPicker('bed2', d.bedAt ? bedHM(key, d.bedAt) : '23:30')}</div>
-        <div class="btns"><button class="b pri" id="setBed">決める</button><button class="b" id="cancelBed">やめる</button></div>`;
+      $('#daycard').innerHTML = editTimesHTML(key, d, null);
+      setDraft({ key, wake: pickedBed('wake2'), bed: pickedBed('bed2'), editing: true });
       return;
     }
     if (b.id === 'setBed') {
       const t = checkTimes(key, pickedBed('wake2'), pickedBed('bed2'));
       if (!t) return;
-      await updateDay(key, t); again(); return;
+      await updateDay(key, t); setDraft(null); again(); return;
     }
-    if (b.id === 'cancelBed') { again(); return; }
+    if (b.id === 'cancelBed') { setDraft(null); again(); return; }
+    if (b.dataset.edit) { editing = b.dataset.edit; again(); return; }
+    const ed = b.closest('li.tedit');
+    if (ed) {
+      const id = ed.dataset.id;
+      if (b.dataset.cancel) { editing = null; again(); return; }
+      if (b.dataset.save) {
+        const title = ed.querySelector('.eTitle').value.trim();
+        if (!title) { toast('名前を入れてください'); return; }
+        await updateTask(id, { title, tags: parseTags(ed.querySelector('.eTags').value) });
+        editing = null; again(); return;
+      }
+      if (b.dataset.move) {
+        // 名前・タグの書きかけは先に保存してから動かす
+        const title = ed.querySelector('.eTitle').value.trim();
+        if (title) await updateTask(id, { title, tags: parseTags(ed.querySelector('.eTags').value) });
+        const ids = [...ed.closest('ul').children].map(li => li.dataset.id).filter(Boolean);
+        await reorderTasks(moveInOrder(ids, id, Number(b.dataset.move)));
+        again(); return;
+      }
+    }
     if (b.dataset.del) {
       // 1回目は確かめ、もう一度押したら消す（毎日のタスクは「やめる」: 記録は残す）
       if (b.dataset.arm !== '1') { b.dataset.arm = '1'; b.textContent = '本当に？'; b.classList.add('arm'); setTimeout(() => { if (b.isConnected) { b.dataset.arm = ''; b.textContent = '×'; b.classList.remove('arm'); } }, 3000); return; }
@@ -200,6 +248,12 @@ function bindToday(root, key, main) {
   });
   root.addEventListener('change', async e => {
     const el = e.target;
+    // 選びかけの時刻を残す
+    if (el.closest('#daycard') && el.tagName === 'SELECT') {
+      const edit = !!$('#wake2H');
+      setDraft({ key, wake: pickedBed(edit ? 'wake2' : 'wake'), bed: pickedBed(edit ? 'bed2' : 'bed'), editing: edit });
+      return;
+    }
     if (el.dataset.check) {
       const t = (await loadTasks()).find(x => x.id === el.dataset.check);
       if (!t) return;
@@ -222,6 +276,12 @@ function bindToday(root, key, main) {
       const plan = await reschedule();
       if (cfg.on) toast(plan.length ? `今日の通知を${plan.length}件予定しました` : '今日を始めると、通知を予定します');
     }
+  });
+  // 直す欄で Enter を押したら保存する
+  root.addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || e.isComposing || !e.target.closest('li.tedit')) return;
+    e.preventDefault();
+    e.target.closest('li.tedit').querySelector('[data-save]').click();
   });
   // スライダーを動かしている間は％の表示だけ変える
   root.addEventListener('input', e => {

@@ -1,6 +1,6 @@
 // タスク管理のデータと、画面や通信を使わない計算（日付の区切り・残り時間・通知の予定）
 // 端末内の kv に保存する（同期とバックアップにも入る）
-//   tasks     タスクの配列 {id, kind, title, period, doneAt, dropped, pct, log:[{at, pct}], endedAt, createdAt, updatedAt}
+//   tasks     タスクの配列 {id, kind, title, tags:[タグ], order:並び順, period, doneAt, dropped, pct, log:[{at, pct}], endedAt, createdAt, updatedAt}
 //             kind: today（今日）/ daily（毎日）/ month（今月）/ year（今年）/ project（続けるもの。進み具合を％で）
 //             period: today は 'YYYY-MM-DD'、month は 'YYYY-MM'、year は 'YYYY'（daily と project はなし）
 //   taskDays  1日の記録の配列 {id:'YYYY-MM-DD', wakeAt, bedAt, checks:{毎日のタスクのid: 日時}, note, updatedAt}
@@ -83,9 +83,23 @@ export function leftovers(tasks, now = Date.now()) {
   return tasks.filter(t => ['today', 'month', 'year'].includes(t.kind) && !t.doneAt && !t.dropped && t.period < periodOf(t.kind, now));
 }
 
-// 並べる順（作った順。終わったものは下へ）
+// 並べる順（並べ替えた順、まだなら作った順。終わったものは下へ）
+const ord = t => (Number.isFinite(t.order) ? t.order : (t.createdAt || 0));
 export function sortTasks(list) {
-  return [...list].sort((a, b) => (!!a.doneAt - !!b.doneAt) || (a.createdAt || 0) - (b.createdAt || 0));
+  return [...list].sort((a, b) => (!!a.doneAt - !!b.doneAt) || ord(a) - ord(b));
+}
+
+// 並びの中で i 番目を1つ上（dir=-1）か下（dir=1）へ動かした id の並びを返す
+export function moveInOrder(ids, id, dir) {
+  const out = [...ids], i = out.indexOf(id), j = i + dir;
+  if (i < 0 || j < 0 || j >= out.length) return out;
+  [out[i], out[j]] = [out[j], out[i]];
+  return out;
+}
+
+// タグを「空白・読点・カンマ」で区切って配列に（重複と先頭の # は取る）
+export function parseTags(text) {
+  return [...new Set(String(text || '').split(/[\s,、，]+/).map(x => x.replace(/^#/, '').trim()).filter(Boolean))].slice(0, 10);
 }
 
 // 今日まだ済んでいないもの（今日のタスクと、今日チェックしていない毎日のタスク）
@@ -193,6 +207,13 @@ export async function setProgress(id, pct) {
   const log = (t.log || []).filter(x => dayKey(x.at) !== k);
   log.push({ at: now, pct });
   return updateTask(id, { pct, log: log.slice(-400), doneAt: pct >= 100 ? (t.doneAt || now) : 0 });
+}
+
+// タスクの並びを ids の順にする（order を 0,1,2… に振り直す）
+export async function reorderTasks(ids) {
+  const list = await loadTasks(), now = Date.now();
+  ids.forEach((id, i) => { const t = list.find(x => x.id === id); if (t && t.order !== i) { t.order = i; t.updatedAt = now; } });
+  await saveTasks(list);
 }
 
 // タスクを消す（ほかの端末にも伝わるよう記録する）

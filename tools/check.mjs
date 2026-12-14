@@ -59,6 +59,14 @@ let p = Position.fromSFEN(q1);
 for (const m of ['P*5c', '5b5c', 'B*3a']) p = p.play(p.findMove(m));
 const alt = solveDefense(p.toSFEN(), 15, 8);
 ok('別の詰み手順の判定（▲3一角）', alt && !alt.timeout && alt.d.length > 0);
+{
+  // 解く途中で見つけた別解を木に足すと、答えの欄の「別解」に出る
+  const { altLines } = await import(pathToFileURL(path.join(root, 'js/views/mate-tree.js')).href);
+  const t = structuredClone(r.tree);
+  t[0].d.find(x => x.m === '5b5c').a.push({ m: 'B*3a', j: '▲３一角打', d: alt.d, found: 1 });
+  const al = altLines(t);
+  ok('別解の一覧（3手目 ▲3一角・見つけた手）', al.some(x => x.ply === 3 && x.found && x.line.startsWith('▲３一角打') && x.path.length === 4));
+}
 ok('詰みのない局面', solve(sfens[0], 5, 3) === null);
 const long = solve('2l1kS3/3l1g3/1+R7/3p5/9/9/9/9/6K2 b BSPglp 1', 15, 20);
 ok('長手数の詰将棋（11手詰）も変化つきで解ける', long && long.len === 11 && long.variations.length > 0, long ? (long.timeout ? '時間切れ' : long.answerJa) : '解けない');

@@ -44,8 +44,8 @@ export function altLines(tree) {
   return out;
 }
 
-// 樹形図を開く。sfen: 問題の局面、tree: 答えの木
-export function openMateTree(sfen, tree) {
+// 樹形図を開く。sfen: 問題の局面、tree: 答えの木、flip: 盤を後手側から見せるか（解く画面に合わせる）
+export function openMateTree(sfen, tree, flip = false) {
   const root = Position.fromSFEN(sfen);
   const reg = []; // 樹形図のボタン番号 → {path, nodes, att}
   const dlg = document.createElement('div');
@@ -64,6 +64,7 @@ export function openMateTree(sfen, tree) {
     </div>`;
   document.body.appendChild(dlg);
   const view = new BoardView(dlg.querySelector('.mt-board'));
+  view.flip = flip;
   const cap = dlg.querySelector('.mt-cap');
 
   // nodes から本手順を1列に並べ、2つ目以降の手は折りたたんだ枝にする（開いたときに中身を作る）

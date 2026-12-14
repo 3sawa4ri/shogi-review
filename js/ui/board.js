@@ -3,12 +3,13 @@ import { Position, KANJI, HAND_ORDER, base, promoted, sqName, fileOf, rankOf, G,
 
 const SHORT = ['', '歩', '香', '桂', '銀', '金', '角', '飛', '玉', 'と', '杏', '圭', '全', '馬', '龍'];
 
+// flip: 盤を反転して見ているとき（先手の駒を逆さに描く）
 export function pieceHTML(v, opts = {}) {
   if (!v) return '';
   const t = Math.abs(v), g = v < 0;
   let n = SHORT[t];
   if (t === K && g) n = '王';
-  return `<span class="pc${g ? ' g' : ''}${t > 8 ? ' pro' : ''}">${n}</span>`;
+  return `<span class="pc${g !== !!opts.flip ? ' g' : ''}${t > 8 ? ' pro' : ''}">${n}</span>`;
 }
 
 // mount: 盤を描く要素。onSquare(i) / onHand(side, t) を呼ぶ
@@ -22,11 +23,12 @@ export class BoardView {
     this.sel = null;       // {sq} | {hand: t}
     this.last = -1;
     this.unsure = new Set();
+    this.flip = false;     // true: 後手側から見る（盤を180度回す）
     mount.classList.add('stage');
-    mount.innerHTML = `<div class="hand" data-side="1"></div>
-      <div class="coord">${[9, 8, 7, 6, 5, 4, 3, 2, 1].map(n => `<span>${n}</span>`).join('')}</div>
+    mount.innerHTML = `<div class="hand top"></div>
+      <div class="coord"></div>
       <div class="board" role="grid" aria-label="将棋盤"></div>
-      <div class="hand" data-side="0"></div>
+      <div class="hand bot"></div>
       <div class="overlay"><div></div></div>`;
     this.boardEl = mount.querySelector('.board');
     this.ov = mount.querySelector('.overlay');
@@ -40,20 +42,26 @@ export class BoardView {
 
   set(pos) { this.pos = pos; this.render(); }
 
+  // 盤の向きを変える（true で後手側から見る）
+  setFlip(f) { this.flip = !!f; this.render(); }
+
   render() {
-    const pos = this.pos;
+    const pos = this.pos, flip = this.flip;
+    this.mount.querySelector('.coord').innerHTML = (flip ? [1, 2, 3, 4, 5, 6, 7, 8, 9] : [9, 8, 7, 6, 5, 4, 3, 2, 1]).map(n => `<span>${n}</span>`).join('');
     let h = '';
-    for (let i = 0; i < 81; i++) {
+    for (let k = 0; k < 81; k++) {
+      const i = flip ? 80 - k : k;
       const v = pos ? pos.board[i] : 0;
       const cls = ['sq'];
       if (i === this.last) cls.push('last');
       if (this.sel && this.sel.sq === i) cls.push('sel');
       if (this.unsure.has(i)) cls.push('unsure');
-      h += `<button class="${cls.join(' ')}" data-i="${i}" aria-label="${fileOf(i)}${'一二三四五六七八九'[rankOf(i) - 1]}">${pieceHTML(v)}</button>`;
+      h += `<button class="${cls.join(' ')}" data-i="${i}" aria-label="${fileOf(i)}${'一二三四五六七八九'[rankOf(i) - 1]}">${pieceHTML(v, { flip })}</button>`;
     }
     this.boardEl.innerHTML = h;
     for (const side of [0, 1]) {
-      const el = this.mount.querySelector(`.hand[data-side="${side}"]`);
+      // 手前（下）が自分の持ち駒。反転していなければ先手、反転していれば後手が手前
+      const el = this.mount.querySelector((side === 0) !== flip ? '.hand.bot' : '.hand.top');
       let x = `<span class="lab">${side === 0 ? '☗ 持駒' : '☖ 持駒'}</span>`;
       let any = false;
       for (const t of HAND_ORDER) {
@@ -61,7 +69,7 @@ export class BoardView {
         if (!n && !this.showAllHands) continue;
         any = true;
         const sel = this.sel && this.sel.hand === t && pos && pos.turn === side;
-        x += `<button class="hp${sel ? ' sel' : ''}" data-hand="${t}" data-side="${side}" aria-label="${KANJI[t]}${n}枚">${pieceHTML(side === 0 ? t : -t)}${n > 1 ? `<b>${n}</b>` : ''}</button>`;
+        x += `<button class="hp${sel ? ' sel' : ''}" data-hand="${t}" data-side="${side}" aria-label="${KANJI[t]}${n}枚">${pieceHTML(side === 0 ? t : -t, { flip })}${n > 1 ? `<b>${n}</b>` : ''}</button>`;
       }
       if (!any) x += '<span class="lab">なし</span>';
       el.innerHTML = x;

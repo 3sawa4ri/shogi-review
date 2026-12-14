@@ -138,6 +138,9 @@ ok('タスク: 就寝は24時より後も選べる（25時は翌1時）', T.bedT
 const night = [{ id: '2026-12-09', wakeAt: at(2026, 12, 9, 7), bedAt: at(2026, 12, 10, 9) }];
 ok('タスク: 泊まり勤務で朝4時を越えても、就寝までは同じ1日', T.currentDayKey(night, at(2026, 12, 10, 6)) === '2026-12-09' && T.currentDayKey(night, at(2026, 12, 10, 10)) === '2026-12-10' && T.currentDayKey([], at(2026, 12, 10, 2)) === '2026-12-09');
 ok('タスク: 始める日（前の日が終わっていれば、朝4時前でも今の日付）', T.startKeyFor([{ id: '2026-12-09', bedAt: at(2026, 12, 10, 1) }], at(2026, 12, 10, 3)) === '2026-12-10' && T.startKeyFor([], at(2026, 12, 10, 3)) === '2026-12-09' && T.startKeyFor([], at(2026, 12, 10, 9)) === '2026-12-10');
+ok('タスク: 並べ替えた順（終わったものは下、並べ替えていないものは作った順で後ろ）', T.sortTasks([{ id: 'a', createdAt: 5 }, { id: 'b', order: 1, createdAt: 1 }, { id: 'c', order: 0, createdAt: 2 }, { id: 'd', order: 2, doneAt: 1 }]).map(t => t.id).join() === 'c,b,a,d'
+  && T.moveInOrder(['a', 'b', 'c'], 'c', -1).join() === 'a,c,b' && T.moveInOrder(['a', 'b'], 'a', -1).join() === 'a,b');
+ok('タスク: タグの区切り', T.parseTags('#将棋 終盤、終盤,読み ') .join() === '将棋,終盤,読み' && !T.parseTags('  ').length);
 ok('タスク: 区切りは日のキーでも渡せる', T.periodOf('today', '2026-12-09') === '2026-12-09' && T.periodOf('month', '2026-12-09') === '2026-12' && T.isCurrent({ kind: 'today', period: '2026-12-09' }, '2026-12-09'));
 ok('タスク: 時間の書き方', T.fmtDur(312 * 60000) === '5時間12分' && T.fmtDur(120 * 60000) === '2時間' && T.fmtDur(48 * 60000) === '48分');
 const now9 = at(2026, 12, 9, 12);

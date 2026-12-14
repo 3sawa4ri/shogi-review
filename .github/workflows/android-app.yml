@@ -1,0 +1,79 @@
+# Android アプリ版（android-app/）の APK を作る。
+# main に入ったら、リリース「android-app」の APK を新しいものに差し替える（アプリの「更新する」はここから取ってくる）。
+# 署名は利用者の PC の debug.keystore と同じ鍵（Secrets の ANDROID_DEBUG_KEYSTORE に base64 で預ける）。同じ鍵でないと上書きできない。
+# プルリクエストでは作れるかだけを確かめる（鍵がなければ仮の鍵で署名し、成果物には置かない）。
+name: Android版を作る
+
+on:
+  push:
+    branches: [main]
+    paths: ['index.html', 'manifest.webmanifest', 'sw.js', 'css/**', 'js/**', 'engine/**', 'templates/**', 'data/**', 'icons/**', 'android-app/**', '.github/workflows/android-app.yml']
+  pull_request:
+    paths: ['android-app/**', '.github/workflows/android-app.yml', 'js/native.js']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: 鍵を用意する
+        env:
+          KEY: ${{ secrets.ANDROID_DEBUG_KEYSTORE }}
+        run: |
+          if [ -n "$KEY" ]; then
+            echo "$KEY" | base64 -d > "$RUNNER_TEMP/waitzkin.keystore"
+            echo "WAITZKIN_KEYSTORE=$RUNNER_TEMP/waitzkin.keystore" >> "$GITHUB_ENV"
+            echo "HAS_KEY=1" >> "$GITHUB_ENV"
+            keytool -list -v -keystore "$RUNNER_TEMP/waitzkin.keystore" -storepass android -alias androiddebugkey | grep -i "SHA256:"
+          else
+            echo "::warning::Secrets に ANDROID_DEBUG_KEYSTORE がないので、仮の鍵で作ります（リリースには置きません）"
+          fi
+      - name: Web 版を写す
+        working-directory: android-app
+        run: |
+          npm ci
+          node copy-web.mjs
+          # アプリ内の更新で「今の版」と比べるため、作ったコミットを入れておく
+          echo "{\"sha\":\"$GITHUB_SHA\"}" > www/build-info.json
+          npx cap sync android
+      - name: 作る
+        working-directory: android-app/android
+        run: ./gradlew --no-daemon assembleDebug
+      - name: 名前をそろえる
+        run: cp android-app/android/app/build/outputs/apk/debug/app-debug.apk waitzkin.apk
+      - name: 成果物に置く（鍵があるときだけ）
+        if: env.HAS_KEY == '1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-app
+          path: waitzkin.apk
+      - name: 鍵がないことを知らせる（main のとき）
+        if: github.ref == 'refs/heads/main' && env.HAS_KEY != '1'
+        run: |
+          echo "::error::Secrets に ANDROID_DEBUG_KEYSTORE を登録してください（HANDOFF.md「Android アプリ版」→「アプリ内の更新」）"
+          exit 1
+      - name: リリースを差し替える（main のときだけ）
+        if: github.ref == 'refs/heads/main' && env.HAS_KEY == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER=$(sed -n "s/^const VER = '\(v[0-9]*\)';/\1/p" sw.js)
+          gh release delete android-app --yes --cleanup-tag || true
+          gh release create android-app waitzkin.apk \
+            --target "$GITHUB_SHA" --title "Android版（$VER）" --latest=false \
+            --notes "Waitzkin の Android アプリ版（$VER）。アプリの設定「更新を確かめる」→「更新する」で入ります。"

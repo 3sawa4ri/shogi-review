@@ -32,6 +32,7 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(BackupPlugin.class); // バックアップのファイルをダウンロードフォルダに保存する
         registerPlugin(SharePlugin.class); // 他のアプリから共有された画像を受け取る
+        registerPlugin(UpdaterPlugin.class); // 設定の「更新する」で新しい APK を入れる
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
 

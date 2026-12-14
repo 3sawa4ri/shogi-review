@@ -11,7 +11,7 @@ import { renderMind, quoteHTML, listSwitch } from './views/mind.js';
 import { renderKifu } from './views/kifu.js';
 import { loadQuotes, saveQuotes, randomQuote } from './mind.js';
 import { esc, catBadge, toast, imageURL, allTags, goto, ls } from './util.js';
-import { inApp, APP_KIND, saveFile, startAutoBackup, runBackup, backupSoon, AUTO_NAME, FOLDER } from './native.js';
+import { inApp, APP_KIND, canUpdateApp, checkAppUpdate, installAppUpdate, saveFile, startAutoBackup, runBackup, backupSoon, AUTO_NAME, FOLDER } from './native.js';
 import { renderTasks, homeTaskCard } from './views/tasks.js';
 import { loadTasks, saveTasks, loadDays, saveDays } from './tasks.js';
 import { startNotify } from './notify.js';
@@ -342,7 +342,7 @@ async function renderSettings() {
     ${await syncHTML()}
     <h2>アプリのバージョン</h2>
     <p class="sub">今のバージョン: <strong id="ver">確かめています…</strong></p>
-    ${inApp ? '' : '<div class="btns"><button class="b small" id="chk">更新を確かめる</button></div>'}
+    ${inApp && !canUpdateApp ? '' : '<div class="btns"><button class="b small" id="chk">更新を確かめる</button></div>'}
     <p class="note" id="chkMsg" aria-live="polite"></p>
     <h2>このアプリについて</h2>
     <p class="sub">思考エンジン: やねうら王（GPLv3）／評価関数: つようら王11micro（MIT、やねうら王プロジェクト）。詳しくは <a href="LICENSES.md">LICENSES.md</a>。</p>
@@ -373,6 +373,7 @@ async function renderSettings() {
   });
   showVersion();
   if (!inApp) $('#chk').addEventListener('click', checkUpdate);
+  else if (canUpdateApp) $('#chk').addEventListener('click', checkAppUpdateUI);
   if (inApp) $('#autoNow').addEventListener('click', async () => {
     const at = await runBackup();
     toast(at ? 'バックアップしました' : 'バックアップできませんでした（まだ局面がないときは書き出しません）');
@@ -474,6 +475,32 @@ async function checkUpdate() {
   } catch (e) {
     say('確かめられませんでした（通信を確かめてください）');
   } finally { btn.disabled = false; }
+}
+
+// アプリ版: 新しい版があるか確かめ、あればボタンを「更新する」に変える。押すと入れて起動し直す
+async function checkAppUpdateUI() {
+  const btn = main.querySelector('#chk'), msg = main.querySelector('#chkMsg');
+  const say = t => { if (msg) msg.textContent = t; };
+  let installing = false;
+  btn.disabled = true;
+  try {
+    if (btn.dataset.ready) {
+      installing = true;
+      say('新しい版をダウンロードしています…');
+      await installAppUpdate(p => say(`新しい版をダウンロードしています…（${p}%）`));
+      say(APP_KIND === 'Windows版' ? '新しい版を入れています。終わると自動で起動し直します' : '開いた画面で「更新」を押してください。終わったらアプリを開き直します');
+      if (APP_KIND !== 'Windows版') installing = false;
+      return;
+    }
+    say('確かめています…');
+    const r = await checkAppUpdate();
+    if (!r.newer) { say('最新の版です'); return; }
+    btn.dataset.ready = '1'; btn.textContent = '更新する';
+    say(`新しい版（${r.latest || '番号不明'}）があります。「更新する」を押すと入れます（データは残ります）`);
+  } catch (e) {
+    installing = false;
+    say(e.message || '確かめられませんでした（通信を確かめてください）');
+  } finally { if (!installing) btn.disabled = false; }
 }
 
 // アプリ版の中身の版（sw.js の VER と同じ番号）を返す

@@ -108,6 +108,29 @@ textarea{width:100%;min-height:90px;font:14px/1.5 ui-monospace,monospace}
 .vars{margin-top:10px;display:grid;gap:6px}.vars>span{font:500 13px var(--sans);color:var(--sub)}
 .var{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;text-align:left;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:700 16px/1.5 var(--mincho);cursor:pointer}
 .var em{font:500 12px var(--sans);color:var(--sub);font-style:normal}.var i{margin-left:auto;font:500 12px var(--sans);color:var(--acc);font-style:normal}
+/* 詰み筋の樹形図 */
+.mtree{position:fixed;inset:0;z-index:40;background:rgba(20,15,5,.45)}
+.mt-in{display:flex;flex-direction:column;background:var(--bg);margin:0 auto;width:100%;max-width:960px;height:100%;padding:8px 12px calc(8px + env(safe-area-inset-bottom));box-sizing:border-box}
+.mt-in>header{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px}
+.mt-view{flex:none}
+.mt-board.stage{max-width:min(360px,calc((44svh - 90px) / 1.1))}
+.mt-board .pc{font-size:clamp(11px,3.4vw,19px)}.mt-board .hp{width:28px;height:32px}.mt-board .hand{min-height:34px;padding:1px 0}
+.mt-cap{margin:4px 0;font:700 14px/1.5 var(--mincho);text-align:center;min-height:21px}
+.mt-tree{flex:1;min-height:0;overflow:auto;border-top:1px solid var(--line);padding:6px 0 24px}
+.mt-tree>.sub{margin:2px 0 8px;font-size:12px}
+.mt-seq{list-style:none;margin:0;padding:0 0 0 2px;display:grid;gap:3px;justify-items:start}
+.mt-br{border-left:2px solid var(--line);padding-left:8px;margin-left:10px;justify-self:stretch}
+.mt-br summary{display:flex;align-items:center;gap:6px;cursor:pointer;min-height:40px}
+.mt-br details[open]>summary{margin-bottom:3px}
+.mt-k{font:700 11px var(--sans);padding:1px 6px;border-radius:9px;color:#fff;white-space:nowrap}.mt-k.a{background:var(--acc)}.mt-k.d{background:var(--sub)}
+.mt-mv{display:inline-flex;align-items:baseline;gap:6px;min-height:36px;padding:4px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font:700 15px/1.4 var(--mincho);cursor:pointer;text-align:left}
+.mt-mv em{font:500 11px var(--sans);color:var(--sub);font-style:normal;min-width:1.4em}
+.mt-mv i{font:500 11px var(--sans);color:var(--sub);font-style:normal}
+.mt-mv.on{outline:2px solid var(--acc);outline-offset:1px;background:var(--soft)}
+.mt-f{font:700 11px var(--sans);color:var(--acc)}
+.mt-root{margin-bottom:4px}
+.mt-end{font:500 12px var(--sans);color:var(--ok);padding:2px 10px}.mt-end.open{color:var(--sub)}
+@media(min-width:900px){.mt-in{display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);column-gap:20px}.mt-in>header{grid-column:1/-1}.mt-board.stage{max-width:400px}.mt-tree{border-top:0}}
 table.cands{width:100%;border-collapse:collapse;font-size:14px}
 table.cands td,table.cands th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
 table.cands th{font-weight:500;color:var(--sub);font-size:12px}

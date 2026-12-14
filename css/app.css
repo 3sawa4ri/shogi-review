@@ -191,6 +191,10 @@ ul.tl label.chk{flex:1;font-size:16px}
 ul.tl label.chk input{width:22px;height:22px;flex:none}
 ul.tl button.x{flex:none;min-width:40px;min-height:40px;border:0;background:none;color:var(--sub);font-size:18px;cursor:pointer;border-radius:8px}
 ul.tl button.x.arm{color:var(--shu);font-size:13px;font-weight:700}
+ul.tl .ttags{display:inline-flex;flex-wrap:wrap;gap:3px;margin-left:4px;vertical-align:1px}
+ul.tl .ttag{font-size:11px;line-height:1.5;padding:0 6px;border-radius:8px;background:var(--soft);color:var(--sub);text-decoration:none;display:inline-block}
+ul.tl>li.tedit{display:grid;gap:6px;padding:8px 2px;background:var(--soft);border-radius:8px}
+ul.tl>li.tedit input{width:100%}
 ul.tl>li.prow{display:grid;gap:2px;padding:8px 2px}
 .prow .ph{display:flex;align-items:center;gap:8px}.prow .ph span{flex:1}
 .prow .ph strong{font:800 20px/1 var(--mincho);color:var(--acc)}

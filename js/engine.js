@@ -5,7 +5,8 @@
 // WebAssembly のスレッドには SharedArrayBuffer が必要で、そのためにページが
 // 「クロスオリジン分離」されている必要がある（sw.js がヘッダーを付けている）。
 //
-// analyze() の結果: [{move, cp, mate, depth, pv:[USI...]}]（評価値の高い順）
+// analyze() の結果: [{move, cp, mate, depth, seldepth, nodes, pv:[USI...]}]（評価値の高い順）
+// 配列の stats に、探索全体の {depth, seldepth, nodes, nps, timeMs}（最後に届いた値）を付ける
 // 評価値は手番側から見た値。mate は詰みまでの手数（負なら手番側が詰まされる）。
 
 export const MATE_BASE = 32000;
@@ -131,10 +132,12 @@ class Engine {
       await this._command(['stop'], l => l.startsWith('bestmove'), 5000).catch(() => {});
     }
     const byDepth = new Map(), latest = new Map();
+    const stats = { depth: 0, seldepth: 0, nodes: 0, nps: 0, timeMs: 0 };
     this.mod.postMessage(`setoption name MultiPV value ${multipv}`);
     this.mod.postMessage('usinewgame');
     this.mod.postMessage(`position sfen ${sfen}`);
     const onInfo = l => {
+      if (l.startsWith('info')) readStats(l, stats);
       if (!l.startsWith('info') || !l.includes(' pv ') || !l.includes(' score ')) return;
       const d = parseInfo(l);
       if (!d) return;
@@ -160,17 +163,35 @@ class Engine {
       const cur = best.get(d.move);
       if (!cur || d.depth > cur.depth) best.set(d.move, d);
     }
-    return [...best.values()].sort((a, b) => score(b) - score(a)).slice(0, Math.max(want, 1));
+    const out = [...best.values()].sort((a, b) => score(b) - score(a)).slice(0, Math.max(want, 1));
+    out.stats = stats;
+    return out;
+  }
+}
+
+// info 行から探索の量（深さ・ノード数など）を拾って stats を更新する
+function readStats(line, stats) {
+  const t = line.split(/\s+/);
+  for (let i = 0; i < t.length; i++) {
+    const w = t[i];
+    if (w === 'pv' || w === 'string') break;
+    if (w === 'depth') stats.depth = Math.max(stats.depth, +t[++i] || 0);
+    else if (w === 'seldepth') stats.seldepth = Math.max(stats.seldepth, +t[++i] || 0);
+    else if (w === 'nodes') stats.nodes = Math.max(stats.nodes, +t[++i] || 0);
+    else if (w === 'nps') stats.nps = +t[++i] || 0;
+    else if (w === 'time') stats.timeMs = Math.max(stats.timeMs, +t[++i] || 0);
   }
 }
 
 function parseInfo(line) {
   const t = line.split(/\s+/);
-  const d = { multipv: 1, cp: null, mate: null, depth: 0, pv: [], bound: false };
+  const d = { multipv: 1, cp: null, mate: null, depth: 0, seldepth: 0, nodes: 0, pv: [], bound: false };
   for (let i = 0; i < t.length; i++) {
     const w = t[i];
     if (w === 'multipv') d.multipv = +t[++i];
     else if (w === 'depth') d.depth = +t[++i];
+    else if (w === 'seldepth') d.seldepth = +t[++i];
+    else if (w === 'nodes') d.nodes = +t[++i];
     else if (w === 'lowerbound' || w === 'upperbound') d.bound = true;
     else if (w === 'score') {
       const kind = t[++i], val = t[++i];

@@ -23,9 +23,16 @@ export async function renderProblem(root, id, { review = null } = {}) {
         <div class="btns" id="ctrl">
           <button class="b" id="retry">やり直す</button>
           <button class="b" id="show">答えを見る</button>
+          <button class="b" id="flip" aria-pressed="false">盤を反転</button>
+          <button class="b hidden" id="study">自由に検討</button>
           ${review ? '<button class="b pri" id="next">次の問題</button>' : ''}
         </div>
         <div class="mode hidden" id="modeBox"><span>玉方の応手</span><button class="b small" data-mode="main">本手順</button><button class="b small" data-mode="random">変化もランダムに</button></div>
+        <div class="hidden" id="studyBox">
+          <div class="mode"><span>検討</span><button class="b small" id="sBack">1手戻る</button><button class="b small" id="sReset">最初の局面</button><button class="b small" id="sEnd">検討をやめる</button></div>
+          <div class="mode"><span>つようら王</span><select id="sTime" aria-label="読ませる時間"><option value="3000">3秒</option><option value="10000">10秒</option><option value="30000">30秒</option></select><button class="b small pri" id="sGo">この局面を読ませる</button></div>
+          <div id="sOut"></div>
+        </div>
         <div class="ans hidden" id="ans"></div>
         <div id="quote"></div>
       </section>
@@ -35,6 +42,10 @@ export async function renderProblem(root, id, { review = null } = {}) {
   const view = new BoardView($('#stage'));
   let pos, node, practice = false, recorded = false, done = false, busy = false, timer = null, vis = null, learned = false, work = null;
   let mode = ls.get('tq-mode', 'main');
+  let study = null, studyTicket = 0; // 自由に検討しているときの {hist: [{pos, last}]}
+  // 後手番から解く問題は、実戦と同じく後手側から見た盤にする（「盤を反転」でいつでも切り替えられる）
+  let flip = Position.fromSFEN(p.sfen).turn === 1;
+  view.flip = flip;
   const input = new MoveInput(view, m => submit(m));
 
   const say = (t, kind) => { const m = $('#msg'); m.textContent = t; m.className = 'msg' + (kind ? ' ' + kind : ''); view.feedback(kind); };
@@ -48,6 +59,10 @@ export async function renderProblem(root, id, { review = null } = {}) {
     work = p.answer && p.answer.type === 'tree' ? structuredClone(p.answer) : null;
     node = work ? work.tree : null;
     practice = false; done = false; busy = false; vis = null; learned = false;
+    study = null; studyTicket++;
+    $('#studyBox').classList.add('hidden'); $('#show').classList.remove('hidden');
+    $('#sOut').innerHTML = '';
+    $('#study').classList.toggle('hidden', p.category !== '課題局面' || p.status !== 'ready');
     $('#ans').classList.add('hidden');
     $('#quote').innerHTML = '';
     $('#modeBox').classList.toggle('hidden', !node);
@@ -91,6 +106,7 @@ export async function renderProblem(root, id, { review = null } = {}) {
   }
 
   async function submit(m) {
+    if (study) { studyMove(m); return; }
     if (done || busy) return;
     const usi = toUSI(m);
     const a = answerOf();
@@ -208,6 +224,71 @@ export async function renderProblem(root, id, { review = null } = {}) {
     say(text, ok ? 'good' : 'bad');
     if (!recorded && !practice) record(ok);
     showAnswer(false);
+  }
+
+  // 自由に検討: 正誤は付けず、先手・後手どちらの駒も手番どおりに動かせる。今の局面から始める
+  function startStudy() {
+    clearInterval(timer); timer = null; replyTicket++;
+    study = { hist: [{ pos, last: view.last }] };
+    done = false; busy = false; node = null;
+    input.enabled = true; view.sel = null; view.render();
+    $('#modeBox').classList.add('hidden');
+    $('#study').classList.add('hidden'); $('#show').classList.add('hidden');
+    $('#studyBox').classList.remove('hidden');
+    $('#sOut').innerHTML = '';
+    say('検討中です。盤の駒を自由に動かせます（正誤の記録はしません）');
+  }
+
+  function studyMove(m) {
+    const ja = pos.moveJa(m, view.last);
+    apply(m);
+    study.hist.push({ pos, last: view.last });
+    studyChanged(ja);
+  }
+
+  function studyJump(k) {
+    if (!study || k < 0) return;
+    study.hist.length = k + 1;
+    const h = study.hist[k];
+    pos = h.pos; view.last = h.last; view.sel = null; view.set(pos);
+    studyChanged('');
+  }
+
+  // 局面が変わったら、前の局面の読みは消す（読んでいる途中の結果も捨てる）
+  function studyChanged(ja) {
+    studyTicket++;
+    $('#sOut').innerHTML = '';
+    $('#sGo').disabled = false;
+    const n = study.hist.length - 1;
+    say(`検討中（${n}手進めた局面）${ja ? `：${ja}` : ''}。${pos.turn === 0 ? '☗先手' : '☖後手'}の番です`);
+  }
+
+  // 今の局面をつようら王に読ませ、候補手を深さ・ノード数と一緒に出す
+  async function studyAnalyze() {
+    if (!study) return;
+    const out = $('#sOut');
+    if (!engine.supported()) { out.innerHTML = '<p class="note">この画面ではエンジンを動かせません（ページを再読み込みしてください）</p>'; return; }
+    if (!pos.legalMoves().length) { out.innerHTML = `<p class="note">${pos.isCheck() ? '詰んでいます' : '指せる手がありません'}</p>`; return; }
+    const ms = +$('#sTime').value || 3000, at = pos, ticket = ++studyTicket;
+    $('#sGo').disabled = true;
+    out.innerHTML = `<p class="note">つようら王が読んでいます…（${ms / 1000}秒）</p>`;
+    let lines = [];
+    try { lines = await engine.analyze(at.toSFEN(), { multipv: 3, movetimeMs: ms }); } catch (e) { lines = []; }
+    if (ticket !== studyTicket || !study || pos !== at) return; // 読んでいる間に局面が変わった
+    $('#sGo').disabled = false;
+    if (!lines.length) { out.innerHTML = '<p class="note">候補手を出せませんでした</p>'; return; }
+    const st = lines.stats || {};
+    const ev = l => {
+      if (l.mate != null) return `${(l.mate > 0) === (at.turn === 0) ? '☗' : '☖'}勝ち（${Math.abs(l.mate)}手詰）`;
+      const v = (at.turn === 0 ? 1 : -1) * (l.cp || 0);
+      return (v > 0 ? '+' : '') + v;
+    };
+    out.innerHTML = `<table class="cands"><thead><tr><th>手</th><th>評価値（☗から）</th><th>深さ</th><th>読み筋</th></tr></thead><tbody>${lines.map(l => {
+      const pj = at.pvJa(l.pv, 9);
+      return `<tr><td>${esc(pj[0] || l.move)}</td><td class="num">${esc(ev(l))}</td><td class="num">${l.depth}</td><td class="pv">${esc(pj.slice(1).join(' '))}</td></tr>`;
+    }).join('')}</tbody></table>
+      <p class="note">読みの深さ ${st.depth || 0}手（いちばん深い読みは ${st.seldepth || 0}手先）・ノード数 ${(st.nodes || 0).toLocaleString('ja-JP')}・${((st.timeMs || ms) / 1000).toFixed(1)}秒${st.nps ? `（1秒あたり ${st.nps.toLocaleString('ja-JP')}）` : ''}</p>
+      <p class="note">${esc(engine.name || '')}</p>`;
   }
 
   function playPV(pv, startAt) {
@@ -407,6 +488,19 @@ export async function renderProblem(root, id, { review = null } = {}) {
 
   $('#retry').addEventListener('click', () => { if (p.status === 'ready') start(); });
   $('#show').addEventListener('click', () => { if (p.status === 'ready') showAnswer(true); });
+  const flipBtn = $('#flip');
+  const showFlip = () => flipBtn.setAttribute('aria-pressed', String(flip));
+  flipBtn.addEventListener('click', () => { flip = !flip; view.setFlip(flip); showFlip(); });
+  showFlip();
+  $('#study').addEventListener('click', () => { if (p.status === 'ready') startStudy(); });
+  $('#sBack').addEventListener('click', () => { if (study) studyJump(study.hist.length - 2); });
+  $('#sReset').addEventListener('click', () => {
+    if (!study) return;
+    study.hist = [{ pos: Position.fromSFEN(p.sfen), last: -1 }];
+    studyJump(0);
+  });
+  $('#sEnd').addEventListener('click', () => start());
+  $('#sGo').addEventListener('click', studyAnalyze);
   if (review) $('#next').addEventListener('click', () => review.next());
   root.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => { mode = b.dataset.mode; ls.set('tq-mode', mode); renderMode(); }));
   $('#ans').addEventListener('click', e => { const v = e.target.closest('[data-var]'); if (v) practiceVar(+v.dataset.var); });

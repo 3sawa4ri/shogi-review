@@ -70,10 +70,10 @@ export function randomQuote(quotes, rnd = Math.random) {
   return qs.length ? qs[Math.floor(rnd() * qs.length) % qs.length] : null;
 }
 
-// 出典の1行（著者『著書』 出典メモ）
+// 出典の1行（著者名 書名・媒体名 出典メモ）。『』や「」は付けず、書いたとおりに並べる
 export function sourceLine(q) {
   const n = normalize(q);
-  return [n.author + (n.book ? `『${n.book}』` : ''), n.source].filter(Boolean).join(' ');
+  return [n.author, n.book, n.source].map(x => (x || '').trim()).filter(Boolean).join(' ');
 }
 
 // 一度書いたことのある値を、使った回数の多い順に返す（入力候補に使う）

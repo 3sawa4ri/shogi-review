@@ -2,7 +2,7 @@
 import { store } from '../store.js';
 import { CATEGORIES } from '../classify.js';
 import { loadQuotes, putQuote, deleteQuote, normalize, sourceLine, usedValues } from '../mind.js';
-import { esc, toast, allTags, goto } from '../util.js';
+import { esc, toast, allTags, goto, copyText } from '../util.js';
 
 // 名言1件の表示（ホーム・問題画面で共通）
 export function quoteHTML(q, { small = false } = {}) {
@@ -49,8 +49,9 @@ async function renderEdit(root, id, pid) {
     <header class="top"><h1>${cur ? '言葉を直す' : '言葉を追加'}</h1></header>
     <div class="field"><label for="qt">言葉</label><textarea id="qt" style="font:700 17px/1.6 var(--mincho)" placeholder="例: 自分の手を信じる">${esc(q.text)}</textarea></div>
     <div class="field"><label for="qa">著者名</label><input type="text" id="qa" list="qaList" value="${esc(q.author)}" placeholder="例: 羽生善治" autocomplete="off">${opts('qaList', usedValues(list, 'author'))}</div>
-    <div class="field"><label for="qb">著書名</label><input type="text" id="qb" list="qbList" value="${esc(q.book)}" placeholder="例: 決断力" autocomplete="off">${opts('qbList', usedValues(list, 'book'))}</div>
+    <div class="field"><label for="qb">書名・媒体名（『』や「」は必要なら自分で付けます）</label><input type="text" id="qb" list="qbList" value="${esc(q.book)}" placeholder="例: 『決断力』、Twitter" autocomplete="off">${opts('qbList', usedValues(list, 'book'))}</div>
     <div class="field"><label for="qs">出典メモ（ページ・対局・場面など）</label><input type="text" id="qs" list="qsList" value="${esc(q.source)}" placeholder="例: p.12" autocomplete="off">${opts('qsList', usedValues(list, 'source'))}</div>
+    <div class="btns"><button class="b small" id="cpSrc">出典をコピー</button><span class="sub" id="srcPrev" style="align-self:center;min-width:0;overflow-wrap:anywhere"></span></div>
     <div class="field"><label for="qn">自分のメモ（どんな場面で思い出したいか）</label><textarea id="qn" style="font-family:var(--sans);font-size:15px">${esc(q.note)}</textarea></div>
     <h2>どの問題で出すか</h2>
     <p class="sub">何も選ばなければ、すべての問題で出る候補になります。</p>
@@ -70,6 +71,16 @@ async function renderEdit(root, id, pid) {
   const toggle = (box, attr) => box.addEventListener('click', e => {
     const b = e.target.closest(`[${attr}]`); if (!b) return;
     b.classList.toggle('on'); b.setAttribute('aria-pressed', b.classList.contains('on'));
+  });
+  // 著者名・書名・出典メモを1行にまとめる（入力中の値で。原稿にそのまま貼れるように）
+  const srcNow = () => sourceLine({ author: $('#qa').value, book: $('#qb').value, source: $('#qs').value });
+  const showSrc = () => { $('#srcPrev').textContent = srcNow(); };
+  for (const s of ['#qa', '#qb', '#qs']) $(s).addEventListener('input', showSrc);
+  showSrc();
+  $('#cpSrc').addEventListener('click', () => {
+    const t = srcNow();
+    if (!t) { toast('著者名・書名・出典メモがまだ空です'); return; }
+    copyText(t, '出典をコピーしました');
   });
   toggle($('#cats'), 'data-c');
   toggle($('#tags'), 'data-t');

@@ -53,7 +53,8 @@ ok('BOD の読み書き', sfens.every(s => Position.fromBOD(Position.fromSFEN(s)
 // 4. 詰将棋ソルバー（詰めチャレ1問目: 5手詰、▲5三歩△同玉▲3一角の別の詰みも認める）
 const q1 = '+R2s3nl/3gk4/1p1p1pp2/1l2N3p/2pSp4/P2P1P3/KPPs2P1P/L1G4+r1/1N1g3NL b BG3Pbsp 1';
 const r = solve(q1, 9, 20);
-ok('詰将棋の本手順', r && r.len === 5 && r.solution.join(' ') === 'P*5c 5b5c B*4b 5c4d G*4e', r ? r.answerJa : '解けない');
+// ▲3一角は△4二合が無駄合なので、▲4二角と同じ5手詰。どちらが本手順でもよい
+ok('詰将棋の本手順', r && r.len === 5 && /^P\*5c 5b5c B\*(4b|3a) 5c4d G\*4e$/.test(r.solution.join(' ')), r ? r.answerJa : '解けない');
 ok('詰将棋の変化（△同金 ▲4二金打 など）', r && r.variations.some(v => v.line.startsWith('△同金')));
 let p = Position.fromSFEN(q1);
 for (const m of ['P*5c', '5b5c', 'B*3a']) p = p.play(p.findMove(m));
@@ -69,7 +70,19 @@ ok('別の詰み手順の判定（▲3一角）', alt && !alt.timeout && alt.d.l
 }
 ok('詰みのない局面', solve(sfens[0], 5, 3) === null);
 const long = solve('2l1kS3/3l1g3/1+R7/3p5/9/9/9/9/6K2 b BSPglp 1', 15, 20);
-ok('長手数の詰将棋（11手詰）も変化つきで解ける', long && long.len === 11 && long.variations.length > 0, long ? (long.timeout ? '時間切れ' : long.answerJa) : '解けない');
+ok('長手数の詰将棋（9手詰。最後の△5二合▲同龍は無駄合）も変化つきで解ける', long && long.len === 9 && long.variations.length > 0, long ? (long.timeout ? '時間切れ' : long.answerJa) : '解けない');
+// 無駄合: ▲5五飛に△5二〜5四へ何を打っても、取って返せば同じ形で詰む → 1手詰（数えると7手）
+const muda = solve('3lkl3/9/3S5/9/2B5R/9/9/9/9 b 4g3s4n2l18p 1', 9, 10);
+ok('無駄合は手数に数えない（▲5五飛まで1手詰）', muda && muda.len === 1 && muda.solution.join(' ') === '1e5e', muda ? (muda.timeout ? '時間切れ' : muda.answerJa) : '解けない');
+// 合駒を取ると玉に取り返される形では、合駒は無駄合にしない（詰まない）
+ok('取り返される合駒は無駄合にしない', solve('3lkl3/1G7/9/9/2B5R/9/9/9/9 b 3g4s4n2l18p 1', 9, 10) === null);
+{
+  // 解く画面で無駄合の局面に王手したら、玉方の応手は出さず詰み（▲5三龍 のあと）
+  let q = Position.fromSFEN('2l1kS3/3l1g3/1+R7/3p5/9/9/9/9/6K2 b BSPglp 1');
+  for (const m of long.solution) q = q.play(q.findMove(m));
+  const d = solveDefense(q.toSFEN(), 9, 8);
+  ok('無駄合しかない局面は詰み（応手を出さない）', d && d.len === 0 && d.d.length === 0);
+}
 
 // 5. 勝ち／逆転のビジョン（分類と、対局中の判定・応手の選び方）
 const { visionCheck, visionAnswer, pickReply, judge } = await import(pathToFileURL(path.join(root, 'js/vision.js')).href);

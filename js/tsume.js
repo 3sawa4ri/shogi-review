@@ -11,6 +11,10 @@
 // 木の形（アプリ全体で共通）:
 //   攻め方ノード {m: USI, j: 日本語, d: [玉方ノード...]}   d が空 = その手で詰み
 //   玉方ノード   {m: USI, j: 日本語, n: 残り手数, a: [攻め方ノード...]}  先頭が本手順
+//
+// 無駄合: 玉方が駒を打って王手を防いでも、その駒を取って玉方に返した局面（王手の駒が合駒のマスへ
+// 近づいただけの形）が同じ残り手数で詰むなら、その合駒は無駄合として応手に数えない（柿木義一氏の方式）。
+// 全詰連規約案・山田修司氏規約案の「無駄合は応手から除き、手数に含めない」に合わせたもの
 import { Position, toUSI, P, N, L, B, R, promoted } from './shogi.js';
 
 class Timeout extends Error {}
@@ -191,14 +195,50 @@ function dfn(ctx, pos, n) {
   const known = recall(ctx, k, n);
   if (known != null) return known;
   let r;
-  if (n <= 0) r = !legalNext(pos, true).length;
+  if (n <= 0) r = mateNow(ctx, pos);
   else {
     const next = legalNext(pos);
     r = true; // 逃げ道がなければ詰み（打ち歩詰めは legalNext 側で除外済み）
-    for (const [, q] of next) if (!att(ctx, q, n - 1)) { r = false; break; }
+    for (const [m, q] of next) {
+      if (wasted(m, q, x => dfn(ctx, x, n))) continue;
+      if (!att(ctx, q, n - 1)) { r = false; break; }
+    }
   }
   remember(ctx, k, n, r);
   return r;
+}
+
+// 玉方の手番の局面が、もう詰んでいるか（指せる手が無駄合だけのときも詰みとする）
+function mateNow(ctx, pos) {
+  const first = legalNext(pos, true);
+  if (!first.length) return true;
+  if (first[0][0].from >= 0) return false; // 盤の駒を動かす手は打つ手より先に並ぶので、動かす手があれば詰んでいない
+  for (const [m, q] of legalNext(pos)) if (!wasted(m, q, x => dfn(ctx, x, 0))) return false;
+  return true;
+}
+
+// 合駒（打つ手）m のあとの局面 q で、合駒を取ってから玉方に返した局面の一覧（無駄合の判定用）。
+// 返した局面は、元の局面で王手の駒（または取った駒）が合駒のマスへ近づいただけの形になる。
+// 取った駒だけが王手をかけている取り方に限る（王手の駒が玉に近づく一方なので、判定の読みが必ず終わる）
+function returns(m, q) {
+  if (m.from >= 0) return [];
+  const out = [], seen = new Set();
+  for (const [c, r] of checks(q)) {
+    if (c.to !== m.to) continue;
+    const x = r.clone();
+    x.hands[1 - r.turn][m.piece]--; x.hands[r.turn][m.piece]++;
+    const y = x.clone();
+    y.board[m.to] = r.turn === 0 ? P : -P; // 合駒のマスをふさいでも王手が残るなら、ほかの駒も王手している
+    if (y.isCheck()) continue;
+    const k = x.key();
+    if (!seen.has(k)) { seen.add(k); out.push(x); }
+  }
+  return out;
+}
+
+// 玉方の手 m（指したあと q）が無駄合か。詰むかどうかの確かめ方 test は呼ぶ側の読み方に合わせる
+function wasted(m, q, test) {
+  return m.from < 0 && returns(m, q).some(test);
 }
 
 // 手数を深くして読み直すときに、浅い手数で調べた結果を使い回すための記録。
@@ -260,7 +300,7 @@ function mid(ctx, pos, k, n, or, thpn, thdn) {
   tick(ctx);
   let kids = null;
   if (n <= 0) {
-    if (or || legalNext(pos, true).length) { remember(ctx, k, n, false); return [INF, 0]; }
+    if (or || !mateNow(ctx, pos)) { remember(ctx, k, n, false); return [INF, 0]; }
   } else kids = expand(ctx, pos, k, or);
   if (!kids || !kids.length) { remember(ctx, k, n, !or); return or ? [INF, 0] : [0, INF]; }
   const tk = k + '#' + n;
@@ -268,7 +308,7 @@ function mid(ctx, pos, k, n, or, thpn, thdn) {
     // 攻め方は「いちばん詰みそうな手」、玉方は「いちばん逃れそうな手」を選んで読み進める
     let best = 0, b1 = INF, b2 = INF, bo = 0, sum = 0;
     for (let i = 0; i < kids.length; i++) {
-      const v = value(ctx, kids.ck[i], n - 1);
+      const v = kidValue(ctx, kids, i, n);
       const x = or ? v[0] : v[1], y = or ? v[1] : v[0];
       if (x < b1) { b2 = b1; b1 = x; best = i; bo = y; } else if (x < b2) b2 = x;
       sum = y === INF ? INF : Math.min(INF - 1, sum + y);
@@ -282,8 +322,35 @@ function mid(ctx, pos, k, n, or, thpn, thdn) {
     }
     const q = pos.play(kids[best]), c = kids.ck[best];
     if (or) mid(ctx, q, c, n - 1, false, Math.min(thpn, b2 + 1), Math.min(INF - 1, thdn - dn + bo));
-    else mid(ctx, q, c, n - 1, true, Math.min(INF - 1, thpn - pn + bo), Math.min(thdn, b2 + 1));
+    else if (!kids.rk[best]) mid(ctx, q, c, n - 1, true, Math.min(INF - 1, thpn - pn + bo), Math.min(thdn, b2 + 1));
+    else {
+      // 合駒の手: 「合駒のあと n-1 手で詰む」か「取って返した局面が n 手で詰む（無駄合）」のどちらかを示せばよい。
+      // いくつかある道のうち、いちばん詰みそうな道を読み進める
+      const ways = [[q, c, n - 1, true], ...returns(kids[best], q).map(x => [x, x.key() + '|d', n, false])];
+      let j = 0, p1 = INF, p2 = INF, dsum = 0, dsel = 0;
+      ways.forEach(([, wk, wn], i) => {
+        const v = value(ctx, wk, wn);
+        if (v[0] < p1) { p2 = p1; p1 = v[0]; j = i; dsel = v[1]; } else if (v[0] < p2) p2 = v[0];
+        dsum = dsum === INF || v[1] === INF ? INF : Math.min(INF - 1, dsum + v[1]);
+      });
+      const tp = Math.min(INF - 1, thpn - pn + bo), td = Math.min(thdn, b2 + 1);
+      const [wq, wk, wn, wor] = ways[j];
+      mid(ctx, wq, wk, wn, wor, Math.min(tp, p2 + 1), Math.max(1, Math.min(INF - 1, td - dsum + dsel)));
+    }
   }
+}
+
+// 子 i の [証明数, 反証数]。玉方の合駒の手は、取って返した局面（無駄合の判定）で詰んでもよい
+function kidValue(ctx, kids, i, n) {
+  const v = value(ctx, kids.ck[i], n - 1), rk = kids.rk && kids.rk[i];
+  if (!rk) return v;
+  let pn = v[0], dn = v[1];
+  for (const x of rk) {
+    const w = value(ctx, x, n);
+    pn = Math.min(pn, w[0]);
+    dn = dn === INF || w[1] === INF ? INF : Math.min(INF - 1, dn + w[1]);
+  }
+  return [pn, dn];
 }
 
 // 子の局面への手と、そのキーの一覧（覚えておいて、読み直すときに作り直さない）。
@@ -294,6 +361,12 @@ function expand(ctx, pos, k, or) {
   const next = or ? checks(pos) : legalNext(pos);
   kids = next.map(([m]) => m);
   kids.ck = next.map(([, q]) => q.key() + (or ? '|d' : '|a'));
+  // 玉方の合駒の手には、取って返した局面のキーを添える（無駄合の判定用）
+  kids.rk = next.map(([m, q]) => {
+    if (or || m.from >= 0) return null;
+    const xs = returns(m, q);
+    return xs.length ? xs.map(x => x.key() + '|d') : null;
+  });
   if (ctx.kids.size >= KIDS_MAX) ctx.kids.clear();
   ctx.kids.set(k, kids);
   return kids;
@@ -334,6 +407,7 @@ function buildDef(ctx, pos, n, prevTo) {
   const out = [];
   for (const m of moves) {
     const q = pos.play(m);
+    if (wasted(m, q, x => within(ctx, x, n, false))) continue; // 無駄合は応手に入れない
     const L = shortest(ctx, q, n - 1);
     out.push({ m: toUSI(m), j: pos.moveJa(m, prevTo), n: L + 1, a: buildAtt(ctx, q, L, m.to), drop: m.from < 0 });
   }

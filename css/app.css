@@ -97,7 +97,8 @@ svg.mini text.h{font:9px var(--sans);fill:var(--ink)}
 .list .t{font-weight:500}.list .s{color:var(--sub);font-size:13px}
 .list .r{font-size:13px;white-space:nowrap;text-align:right}
 /* 一覧のまとめてタグ付け: 選んだ行に印 */
-.card.bulk{position:sticky;top:0;z-index:5}
+.card.bulk{position:sticky;top:0;z-index:5;max-height:45vh;overflow-y:auto}
+.card.bulk .chip[hidden]{display:none}
 .list.picking>li>a{position:relative;padding-left:34px}
 .list.picking>li>a::before{content:"";position:absolute;left:6px;top:50%;width:18px;height:18px;margin-top:-9px;border:2px solid var(--sub);border-radius:4px}
 .list.picking>li.sel>a{background:var(--soft)}

@@ -192,9 +192,9 @@ async function renderList(q) {
     <div class="card bulk hidden" id="bulk">
       <div class="btns"><span id="bulkN" class="sub">0件を選択中</span><button class="b small" id="bulkAll">表示中をすべて選ぶ</button><button class="b small" id="bulkNone">選択を外す</button></div>
       <div class="btns" style="margin-top:8px"><input type="text" id="bulkTag" list="bulkTags" placeholder="タグ" style="flex:1;min-width:0" autocomplete="off"><datalist id="bulkTags">${tags.map(t => `<option value="${esc(t)}">`).join('')}</datalist><button class="b small pri" id="bulkAdd">付ける</button><button class="b small" id="bulkDel">外す</button></div>
-      ${tags.length ? `<div class="chips" id="bulkPick" style="margin-top:8px">${tags.map(t => `<button class="chip" data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : ''}
-      <p class="note">一覧の行を押すと選べます。終わったら「まとめてタグ付け」をもう一度押します。</p>
+      ${tags.length ? `<div class="scroll" id="bulkPick" style="margin-top:8px">${tags.map(t => `<button class="chip" data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : ''}
     </div>
+    <p class="note hidden" id="bulkNote">一覧の行を押すと選べます。タグは横にすべらせて選ぶか、入力すると絞り込めます。終わったら「まとめてタグ付け」をもう一度押します。</p>
     <ul class="list" id="ul">${shown.length ? '' : '<li class="sub" style="padding:12px 4px">該当する局面はありません</li>'}</ul></div>`;
   main.querySelector('#tag').addEventListener('change', e => goto(href(cat, e.target.value)));
   const ul = main.querySelector('#ul');
@@ -226,7 +226,7 @@ function bindBulk(shown) {
   $('#pick').addEventListener('click', e => {
     picking = !picking;
     e.target.classList.toggle('pri', picking); e.target.setAttribute('aria-pressed', picking);
-    $('#bulk').classList.toggle('hidden', !picking); ul.classList.toggle('picking', picking);
+    $('#bulk').classList.toggle('hidden', !picking); $('#bulkNote').classList.toggle('hidden', !picking); ul.classList.toggle('picking', picking);
     if (!picking) sel.clear();
     mark();
   });
@@ -241,6 +241,13 @@ function bindBulk(shown) {
   $('#bulkNone').addEventListener('click', () => { sel.clear(); mark(); });
   const pickBox = $('#bulkPick');
   if (pickBox) pickBox.addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (b) $('#bulkTag').value = b.dataset.t; });
+  // 入力した文字を含むタグだけを候補に残す
+  const narrow = () => {
+    if (!pickBox) return;
+    const v = $('#bulkTag').value.trim();
+    for (const b of pickBox.children) b.hidden = !!v && !b.dataset.t.includes(v);
+  };
+  $('#bulkTag').addEventListener('input', narrow);
   const apply = async on => {
     const t = $('#bulkTag').value.trim();
     if (!t) { toast('タグを入力するか選んでください'); return; }

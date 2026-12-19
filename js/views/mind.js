@@ -24,11 +24,18 @@ function linkLabel(q) {
 
 export async function renderMind(root, arg, q) {
   if (arg) return renderEdit(root, arg === 'new' ? null : arg, q.get('pid') || '');
-  const list = (await loadQuotes()).map(normalize).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const all = (await loadQuotes()).map(normalize).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  // タグ別に絞り込む（名言に付いているタグだけを候補にする）
+  const tag = q.get('t') || '';
+  const count = new Map();
+  for (const x of all) for (const t of x.tags) count.set(t, (count.get(t) || 0) + 1);
+  const tags = [...count.keys()].sort((a, b) => a.localeCompare(b, 'ja'));
+  const list = tag ? all.filter(x => x.tags.includes(tag)) : all;
   root.innerHTML = `<div class="wrap">
     <header class="top"><h1>一覧</h1><span class="sub">${list.length}件</span></header>
     ${listSwitch('mind')}
     <p class="sub">将棋や勝負についての言葉を集めて、分類・タグ・局面に紐づけます。解いた直後と、ホームにランダムで1つ出ます。この端末の中だけに保存されます。</p>
+    ${tags.length ? `<div class="scroll" style="margin:10px 0"><a class="chip${!tag ? ' on' : ''}" href="#mind">すべて <span>${all.length}</span></a>${tags.map(t => `<a class="chip${t === tag ? ' on' : ''}" href="#mind?${new URLSearchParams({ t })}">${esc(t)} <span>${count.get(t)}</span></a>`).join('')}</div>` : ''}
     <div class="btns"><button class="b pri" id="add">言葉を追加</button></div>
     <ul class="list" style="margin-top:12px">${list.length ? list.map(x => `<li><a href="#mind/${esc(x.id)}" style="grid-template-columns:minmax(0,1fr) auto"><span><span class="t">${esc(x.text)}</span><br><span class="s">${esc(sourceLine(x) ? '— ' + sourceLine(x) : '出典なし')}・${esc(linkLabel(x))}</span></span><span class="r">直す</span></a></li>`).join('')
       : '<li class="sub" style="padding:12px 4px">まだありません。本や対局で心に残った言葉を、出典つきで短く書き留めてください。</li>'}</ul>

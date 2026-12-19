@@ -82,9 +82,18 @@ textarea{width:100%;min-height:90px;font:14px/1.5 ui-monospace,monospace}
 .tile .due{color:var(--shu);font-weight:700}
 .big{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px;border-radius:14px;background:linear-gradient(135deg,#261b2e 55%,#433042);color:#f3e9da;box-shadow:inset 0 -4px 0 var(--moss);text-decoration:none;margin:10px 0 4px}
 .big strong{font:800 38px/1 var(--mincho)}
+.big.bm{padding:12px 16px;box-shadow:inset 0 -4px 0 var(--wood2)}.big.bm strong{font-size:30px}
+.list .star{color:var(--wood2);font-size:14px}
 .list{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
 .list>li>a,.list>li>button{width:100%;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 12px;align-items:center;text-align:left;padding:10px 4px;border:0;border-bottom:1px solid var(--line);background:none;color:var(--ink);text-decoration:none;cursor:pointer;min-height:56px}
 .list img.thumb{width:48px;height:48px;object-fit:cover;border-radius:6px;background:var(--soft)}
+/* 一覧の小さな局面図 */
+.list svg.mini{width:clamp(96px,30vw,132px);height:auto;display:block}
+svg.mini .bd{fill:var(--wood);stroke:var(--grid);stroke-width:1}
+svg.mini .ln{stroke:var(--grid);stroke-width:.4;fill:none}
+svg.mini .mp text{font:700 11px var(--mincho);fill:#1a1209;text-anchor:middle;dominant-baseline:central}
+svg.mini .mp text.pro{fill:var(--shu)}
+svg.mini text.h{font:9px var(--sans);fill:var(--ink)}
 .list .t{font-weight:500}.list .s{color:var(--sub);font-size:13px}
 .list .r{font-size:13px;white-space:nowrap;text-align:right}
 /* 一覧のまとめてタグ付け: 選んだ行に印 */

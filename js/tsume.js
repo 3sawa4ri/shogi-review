@@ -103,6 +103,25 @@ export function solveDefense(sfen, maxPly = 15, timeLimitSec = 8, prevTo = -1) {
   }
 }
 
+// 別の詰み手順の判定で、上の solveDefense が時間切れになったときの読み切り。総当たりは使わず速読み（df-pn）を
+// 局面数の上限なしで回し、maxPly 手以内に詰むか詰まないかを決めきる（決まらないまま時間が来たら {timeout:true}）
+export function solveDefenseDeep(sfen, maxPly = 15, timeLimitSec = 60, prevTo = -1) {
+  const ctx = newCtx(timeLimitSec);
+  ctx.exact = false;
+  let pos;
+  try { pos = Position.fromSFEN(sfen); } catch (e) { return { error: e.message }; }
+  if (!pos.isCheck()) return null;
+  try {
+    if (!quick(ctx, pos, maxPly, false, INF)) return null;
+    ctx.deadline = Infinity; // 詰みは証明済みなので、応手の木は時間を気にせず作りきる
+    const d = buildDef(ctx, pos, maxPly, prevTo);
+    return { len: d.length ? d[0].n : 0, d };
+  } catch (e) {
+    if (e instanceof Timeout) return { timeout: true };
+    throw e;
+  }
+}
+
 function tick(ctx) {
   if ((++ctx.nodes & 1023) === 0) {
     const now = Date.now();

@@ -6,6 +6,7 @@ import { PROFILES, clearCache } from './recognize/reader.js';
 import { engine } from './engine.js';
 import { isDue, dueLabel } from './srs.js';
 import { renderProblem } from './views/problem.js';
+import { miniBoardSVG } from './ui/board.js';
 import { renderEditor } from './views/editor.js';
 import { renderMind, quoteHTML, listSwitch } from './views/mind.js';
 import { renderKifu } from './views/kifu.js';
@@ -87,6 +88,7 @@ async function renderHome() {
   const all = await store.all('positions');
   const ready = all.filter(p => p.status === 'ready');
   const due = ready.filter(isDue);
+  const marked = ready.filter(p => p.bookmark).length;
   const pending = all.filter(p => p.status !== 'ready').length;
   const tags = new Map();
   for (const p of ready) for (const t of p.tags || []) tags.set(t, (tags.get(t) || 0) + 1);
@@ -97,6 +99,7 @@ async function renderHome() {
     ${await homeTaskCard()}
     <p class="sub" id="eng">${engineLine()}</p>
     <a class="big" href="#review"><span>今日の復習<br><span style="font-size:14px;opacity:.8">間隔をあけて出し直す問題</span></span><strong>${due.length}</strong></a>
+    <a class="big bm" href="#review?b=1&all=1"><span>★ ブクマした問題<br><span style="font-size:14px;opacity:.8">${marked ? '期限に関係なく、まとめて解き直す' : '解く画面の「☆ ブクマ」で印を付けた問題'}</span></span><strong>${marked}</strong></a>
     <a class="mindcard" href="#mind"><span class="sub">マインドセット</span>${rq ? quoteHTML(rq) : '<span class="sub">心に残った言葉を集めておくと、ここにランダムで1つ出ます。</span>'}<span class="sub more">一覧を開く ›</span></a>
     ${pending ? `<p class="sub"><a href="#inbox">取り込み中・確認待ちが${pending}件あります</a></p>` : ''}
     <h2>分類ごと</h2>
@@ -171,18 +174,19 @@ function showProgress() {
 
 // ------------------------------------------------------------ 一覧
 async function renderList(q) {
-  const cat = q.get('c') || '', tag = q.get('t') || '', word = q.get('q') || '';
+  const cat = q.get('c') || '', tag = q.get('t') || '', word = q.get('q') || '', bm = q.get('b') === '1';
   const all = (await store.all('positions')).filter(p => p.status === 'ready').sort((a, b) => b.createdAt - a.createdAt);
   const tags = await allTags();
-  const shown = all.filter(p => (!cat || p.category === cat) && (!tag || (p.tags || []).includes(tag)) && (!word || (p.note || '').includes(word) || (p.reason || '').includes(word)));
-  const href = (c, t) => `#list?${new URLSearchParams({ ...(c ? { c } : {}), ...(t ? { t } : {}) })}`;
+  const shown = all.filter(p => (!cat || p.category === cat) && (!tag || (p.tags || []).includes(tag)) && (!bm || p.bookmark) && (!word || (p.note || '').includes(word) || (p.reason || '').includes(word)));
+  const qp = (c, t, b) => new URLSearchParams({ ...(c ? { c } : {}), ...(t ? { t } : {}), ...(b ? { b: '1' } : {}) });
+  const href = (c, t, b = bm) => `#list?${qp(c, t, b)}`;
   main.innerHTML = `<div class="wrap">
     <header class="top"><h1>一覧</h1><span class="sub">${shown.length}件</span></header>
     ${listSwitch('list')}
-    <div class="scroll"><a class="chip${!cat ? ' on' : ''}" href="${href('', tag)}">すべて</a>${CATEGORIES.map(c => `<a class="chip${cat === c ? ' on' : ''}" href="${href(c, tag)}">${esc(c)} <span>${all.filter(p => p.category === c).length}</span></a>`).join('')}</div>
+    <div class="scroll"><a class="chip${!cat ? ' on' : ''}" href="${href('', tag)}">すべて</a>${CATEGORIES.map(c => `<a class="chip${cat === c ? ' on' : ''}" href="${href(c, tag)}">${esc(c)} <span>${all.filter(p => p.category === c).length}</span></a>`).join('')}<a class="chip${bm ? ' on' : ''}" href="${href(cat, tag, !bm)}" aria-pressed="${bm}">★ ブクマ <span>${all.filter(p => p.bookmark).length}</span></a></div>
     <div class="btns" style="margin:10px 0">
       <select id="tag" aria-label="タグで絞り込む"><option value="">タグ: すべて</option>${tags.map(t => `<option${t === tag ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>
-      <a class="b small" style="text-decoration:none" href="#review?${new URLSearchParams({ ...(cat ? { c: cat } : {}), ...(tag ? { t: tag } : {}) })}">この条件で復習</a>
+      <a class="b small" style="text-decoration:none" href="#review?${qp(cat, tag, bm)}${bm ? '&all=1' : ''}">この条件で復習</a>
       ${shown.length ? '<button class="b small" id="pick" aria-pressed="false">まとめてタグ付け</button>' : ''}
     </div>
     <div class="card bulk hidden" id="bulk">
@@ -261,18 +265,25 @@ function bindBulk(shown) {
 async function listItem(ul, p) {
   const li = document.createElement('li');
   li.dataset.id = p.id;
-  const thumb = p.imageId ? await imageURL(p.imageId) : '';
   const [dl, dc] = dueLabel(p);
-  li.innerHTML = `<a href="#p/${p.id}">${thumb ? `<img class="thumb" src="${thumb}" alt="">` : '<span class="thumb"></span>'}<span><span class="t">${catBadge(p.category)} <span class="tg">${esc((p.tags || []).join('・'))}</span></span><br><span class="s">${esc(p.reason || '')}</span></span><span class="r${dc ? ' due' : ''}" style="${dc ? 'color:var(--shu);font-weight:700' : ''}">${esc(dl)}<br><span class="s">${(p.history || []).slice(-5).map(x => x.ok ? '○' : '×').join('')}</span></span></a>`;
+  li.innerHTML = `<a href="#p/${p.id}">${miniBoardSVG(p.sfen)}<span><span class="t">${p.bookmark ? '<span class="star" aria-label="ブクマ済み">★</span> ' : ''}${catBadge(p.category)} <span class="tg">${esc((p.tags || []).join('・'))}</span></span><br><span class="s">${esc(p.reason || '')}</span></span><span class="r${dc ? ' due' : ''}" style="${dc ? 'color:var(--shu);font-weight:700' : ''}">${esc(dl)}<br><span class="s">${(p.history || []).slice(-5).map(x => x.ok ? '○' : '×').join('')}</span></span></a>`;
   ul.appendChild(li);
 }
 
 // ------------------------------------------------------------ 復習
 async function renderReview(q) {
-  const cat = q.get('c') || '', tag = q.get('t') || '', all = q.get('all') === '1';
-  const pool = (await store.all('positions')).filter(p => p.status === 'ready' && (!cat || p.category === cat) && (!tag || (p.tags || []).includes(tag)));
-  const queue = (all ? pool : pool.filter(isDue)).sort((a, b) => (a.due || 0) - (b.due || 0)).map(p => p.id);
-  const label = [cat, tag && `タグ「${tag}」`].filter(Boolean).join('・') || 'すべて';
+  const cat = q.get('c') || '', tag = q.get('t') || '', all = q.get('all') === '1', bm = q.get('b') === '1';
+  const pool = (await store.all('positions')).filter(p => p.status === 'ready' && (!cat || p.category === cat) && (!tag || (p.tags || []).includes(tag)) && (!bm || p.bookmark));
+  // ブクマは印を付けた順、ほかは出題の期限順
+  const queue = (all ? pool : pool.filter(isDue)).sort(bm ? (a, b) => a.bookmark - b.bookmark : (a, b) => (a.due || 0) - (b.due || 0)).map(p => p.id);
+  const label = [bm && 'ブクマ', cat, tag && `タグ「${tag}」`].filter(Boolean).join('・') || 'すべて';
+  const keep = { ...(cat ? { c: cat } : {}), ...(tag ? { t: tag } : {}), ...(bm ? { b: '1' } : {}) };
+  if (bm && (!queue.length || q.get('done'))) {
+    main.innerHTML = `<div class="wrap"><header class="top"><h1>復習</h1></header>
+      ${q.get('done') ? `<p>ブクマした問題をひととおり解きました 🎉</p>` : `<p>ブクマした問題はまだありません。解く画面の「☆ ブクマ」で印を付けると、ここからまとめて解き直せます。</p>`}
+      ${pool.length ? `<div class="btns"><a class="b pri" style="text-decoration:none" href="#review?${new URLSearchParams({ ...keep, all: '1' })}">もう一周する（${pool.length}問）</a><a class="b" style="text-decoration:none" href="#list?${new URLSearchParams(keep)}">一覧で見る</a></div>` : ''}</div>`;
+    return;
+  }
   if (!queue.length) {
     main.innerHTML = `<div class="wrap"><header class="top"><h1>復習</h1></header>
       <p>${esc(label)}の今日の復習は終わりです 🎉</p>
@@ -283,7 +294,7 @@ async function renderReview(q) {
   let i = 0;
   const show = async () => {
     if (cleanup) { cleanup(); cleanup = null; }
-    if (i >= queue.length) { goto(`#review?${new URLSearchParams({ ...(cat ? { c: cat } : {}), ...(tag ? { t: tag } : {}) })}&done=${Date.now()}`); return; }
+    if (i >= queue.length) { goto(`#review?${new URLSearchParams(bm ? keep : { ...(cat ? { c: cat } : {}), ...(tag ? { t: tag } : {}) })}&done=${Date.now()}`); return; }
     cleanup = await renderProblem(main, queue[i], { review: { index: i, total: queue.length, label, next: () => { i++; show(); } } });
     window.scrollTo(0, 0);
   };

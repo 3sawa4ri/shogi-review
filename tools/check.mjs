@@ -29,7 +29,7 @@ for (const f of jsFiles) {
 ok(`JSの文法（${jsFiles.length}ファイル）`, !syntaxBad.length, syntaxBad.join(' / '));
 
 const { Position, toUSI } = await import('../js/shogi.js');
-const { solve, solveDefense } = await import('../js/tsume.js');
+const { solve, solveDefense, solveDefenseDeep } = await import('../js/tsume.js');
 
 // 2. 合法手の生成（python-shogi の結果 4000局面と一致するか）
 const cases = JSON.parse(fs.readFileSync(path.join(root, 'test/cases.json'), 'utf8'));
@@ -60,6 +60,15 @@ let p = Position.fromSFEN(q1);
 for (const m of ['P*5c', '5b5c', 'B*3a']) p = p.play(p.findMove(m));
 const alt = solveDefense(p.toSFEN(), 15, 8);
 ok('別の詰み手順の判定（▲3一角）', alt && !alt.timeout && alt.d.length > 0);
+{
+  // 時間切れのあとの読み切り: 詰む手は詰む、詰まない王手は「詰まない」と決めきる
+  const deep = solveDefenseDeep(p.toSFEN(), 9, 20);
+  ok('別の詰み手順の読み切り（▲3一角は詰む）', deep && !deep.timeout && deep.d.length > 0 && deep.len === alt.len, deep ? JSON.stringify({ len: deep.len, t: deep.timeout }) : '詰まないと判定');
+  let w = Position.fromSFEN(q1);
+  w = w.play(w.findMove('5d4b+'));
+  const nd = solveDefenseDeep(w.toSFEN(), 11, 20);
+  ok('別の詰み手順の読み切り（▲4二桂成は11手以内に詰まない）', w.isCheck() && nd === null, nd && nd.timeout ? '時間切れ' : '');
+}
 {
   // 解く途中で見つけた別解を木に足すと、答えの欄の「別解」に出る
   const { altLines } = await import(pathToFileURL(path.join(root, 'js/views/mate-tree.js')).href);

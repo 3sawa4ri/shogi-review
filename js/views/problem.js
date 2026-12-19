@@ -6,7 +6,7 @@ import { CATEGORIES, evalLabel, solveInWorker } from '../classify.js';
 import { engine, score } from '../engine.js';
 import { VISION, VISION_MS, VISION_MAX_MOVES, visionAnswer, pickReply, judge, evText } from '../vision.js';
 import { next as srsNext, dueLabel } from '../srs.js';
-import { reanalyze } from '../pipeline.js';
+import { reanalyze, getSettings } from '../pipeline.js';
 import { loadQuotes, pickFor, linkQuote } from '../mind.js';
 import { quoteHTML } from './mind.js';
 import { altLines, openMateTree } from './mate-tree.js';
@@ -26,6 +26,7 @@ export async function renderProblem(root, id, { review = null } = {}) {
           <button class="b" id="show">答えを見る</button>
           <button class="b" id="flip" aria-pressed="false">盤を反転</button>
           <button class="b hidden" id="study">自由に検討</button>
+          <button class="b" id="bm" aria-pressed="false">☆ ブクマ</button>
           ${review ? '<button class="b pri" id="next">次の問題</button>' : ''}
         </div>
         <div class="mode hidden" id="modeBox"><span>玉方の応手</span><button class="b small" data-mode="main">本手順</button><button class="b small" data-mode="random">変化もランダムに</button></div>
@@ -121,18 +122,30 @@ export async function renderProblem(root, id, { review = null } = {}) {
         if (!pos.isCheck()) { wrongMove(); return; }
         busy = true; say('この手でも詰むか確かめています…');
         const rest = node[0] ? (node[0].d.length ? node[0].d[0].n + 1 : 1) : 1;
+        const ply = Math.min(31, Math.max(rest + 6, 9)), after = pos, tk = ++replyTicket;
+        const stale = () => tk !== replyTicket || pos !== after; // 待っている間に「やり直す」などをした
         let r = null;
-        try { r = await solveInWorker(pos.toSFEN(), Math.min(31, Math.max(rest + 6, 9)), 8, { mode: 'defense', prevTo: m.to }); } catch (e) { r = null; }
-        if (!r || r.timeout || r.error) {
-          // 詰将棋ソルバーで確かめきれなかったときは、つようら王に読ませて詰みが見つかれば正解として続ける
-          const d = await engineMate(pos, m.to);
-          busy = false;
-          if (!d) { wrongMove(r && r.timeout ? '（詰むかどうか時間内に確かめられませんでした）' : ''); return; }
+        try { r = await solveInWorker(pos.toSFEN(), ply, 8, { mode: 'defense', prevTo: m.to }); } catch (e) { r = { error: e.message }; }
+        if (stale()) return;
+        if (r && !r.timeout && !r.error) hit = { m: usi, j: before.moveJa(m), d: r.d };
+        else {
+          // 時間内に確かめきれなかったとき（「詰まない」も、読みを打ち切った結果のことがある）は、まずつようら王に読ませ、詰みが見つかれば正解として続ける
+          let d = await engineMate(pos, m.to);
+          if (stale()) return;
+          if (!d) {
+            // それでも決まらなければ、詰将棋ソルバーで「ply手以内に詰むか詰まないか」を読み切ってから判定する
+            const sec = (await getSettings()).tsumeDeepSec || 60;
+            say(`詰むかどうか読み切っています…（${ply}手以内の詰みを、最大${sec}秒）`);
+            let r2 = null;
+            try { r2 = await solveInWorker(pos.toSFEN(), ply, sec, { mode: 'defenseDeep', prevTo: m.to }); } catch (e) { r2 = { error: e.message }; }
+            if (stale()) return;
+            if (r2 === null) { busy = false; wrongMove(`（この手からは${ply}手以内に詰みません）`); return; }
+            if (r2.timeout || r2.error) { busy = false; undecided(sec); return; }
+            d = r2.d;
+          }
           hit = { m: usi, j: before.moveJa(m), d };
-        } else {
-          busy = false;
-          hit = { m: usi, j: before.moveJa(m), d: r.d };
         }
+        busy = false;
         alt = true;
         hit.found = Date.now(); // 解く途中で見つけた別解の印（答えの欄・樹形図に出す）
         node.push(hit); learned = true; // 新しく見つかった詰み手順を答えの木に足す（詰ませたら保存）
@@ -167,6 +180,13 @@ export async function renderProblem(root, id, { review = null } = {}) {
     if (!acc.includes(usi)) { wrongMove(); return; }
     finish(true);
     if (a.pv && a.pv[0] === usi) playPV(a.pv.slice(1), 1);
+  }
+
+  // 別の詰み手順かどうかを読み切れなかったとき: 不正解にはせず、記録もしない
+  function undecided(sec) {
+    done = true;
+    say(`この手で詰むかどうか、${sec}秒では読み切れませんでした（正誤は記録しません）。「自由に検討」で続きを調べるか、「やり直す」で解き直せます`);
+    showAnswer(false);
   }
 
   // 玉方の手番の局面 after を、つようら王に読ませる。玉方が詰まされる読みなら、その応手を玉方ノードの配列で返す。
@@ -358,6 +378,7 @@ export async function renderProblem(root, id, { review = null } = {}) {
     const a = answerOf();
     const box = $('#ans');
     box.classList.remove('hidden');
+    if (p.status === 'ready' && !study) $('#study').classList.remove('hidden'); // 解答したあとは、どの分類でも自由に検討できる
     if (!a) { box.innerHTML = '答えのデータがありません'; return; }
     if (a.type === 'tree') {
       const vs = a.variations || [];
@@ -504,6 +525,15 @@ export async function renderProblem(root, id, { review = null } = {}) {
   const showFlip = () => flipBtn.setAttribute('aria-pressed', String(flip));
   flipBtn.addEventListener('click', () => { flip = !flip; view.setFlip(flip); showFlip(); });
   showFlip();
+  const bmBtn = $('#bm');
+  const showBm = () => { bmBtn.setAttribute('aria-pressed', String(!!p.bookmark)); bmBtn.textContent = p.bookmark ? '★ ブクマ済み' : '☆ ブクマ'; };
+  bmBtn.addEventListener('click', async () => {
+    const x = await updatePosition(p.id, { bookmark: p.bookmark ? 0 : Date.now() }); // ブクマした時刻（0 は外した）
+    if (x) p = x;
+    showBm();
+    toast(p.bookmark ? 'ブクマしました（ホームから解き直せます）' : 'ブクマを外しました');
+  });
+  showBm();
   $('#study').addEventListener('click', () => { if (p.status === 'ready') startStudy(); });
   $('#sBack').addEventListener('click', () => { if (study) studyJump(study.hist.length - 2); });
   $('#sReset').addEventListener('click', () => {

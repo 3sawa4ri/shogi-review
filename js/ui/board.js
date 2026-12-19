@@ -140,6 +140,37 @@ export class MoveInput {
   }
 }
 
+// 一覧に出す小さな局面図（SVG の文字列）。手番の側を手前にし、持ち駒は盤の上下に文字で書く
+export function miniBoardSVG(sfen) {
+  let pos;
+  try { pos = Position.fromSFEN(sfen); } catch (e) { return '<span class="thumb"></span>'; }
+  const flip = pos.turn === 1, C = 12, Y = 12;
+  let g = '';
+  for (let k = 0; k < 81; k++) {
+    const i = flip ? 80 - k : k, v = pos.board[i];
+    if (!v) continue;
+    const t = Math.abs(v), x = (k % 9) * C + C / 2, y = Y + Math.floor(k / 9) * C + C / 2;
+    const n = t === K && v < 0 ? '王' : SHORT[t];
+    const up = (v > 0) !== flip; // 手前の側の駒は正立、向こうの側の駒は逆さ
+    g += `<text x="${x}" y="${y}"${up ? '' : ` transform="rotate(180 ${x} ${y})"`}${t > 8 ? ' class="pro"' : ''}>${n}</text>`;
+  }
+  let lines = '';
+  for (let k = 1; k < 9; k++) lines += `M${k * C} ${Y}v${9 * C}M0 ${Y + k * C}h${9 * C}`;
+  const hand = side => {
+    let x = '';
+    for (const t of HAND_ORDER) { const n = pos.hands[side][t]; if (n) x += SHORT[t] + (n > 1 ? n : ''); }
+    return (side === 0 ? '☗' : '☖') + (x || 'なし');
+  };
+  const htext = (side, y) => { const s = hand(side); return `<text class="h" x="0" y="${y}"${s.length > 10 ? ` textLength="${9 * C}" lengthAdjust="spacingAndGlyphs"` : ''}>${s}</text>`; };
+  const label = `${pos.turn === 0 ? '先手' : '後手'}番の局面`;
+  return `<svg class="mini" viewBox="0 0 ${9 * C} ${9 * C + 2 * Y}" role="img" aria-label="${label}">`
+    + htext(flip ? 0 : 1, Y - 2)
+    + `<rect x="0" y="${Y}" width="${9 * C}" height="${9 * C}" class="bd"/><path d="${lines}" class="ln"/>`
+    + `<g class="mp">${g}</g>`
+    + htext(flip ? 1 : 0, Y + 9 * C + Y - 2)
+    + '</svg>';
+}
+
 // 編集用の駒パレット。選ぶと onPick(値) を呼ぶ（0 = 空き）
 export function paletteHTML() {
   const pcs = [1, 2, 3, 4, 5, 6, 7, 8];

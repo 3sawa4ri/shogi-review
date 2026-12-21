@@ -19,6 +19,7 @@ import { Position } from './shogi.js';
 export const SETTINGS_DEFAULT = {
   defaultProfile: 'auto',
   autoConfirm: true,       // 読み取りに問題がなければ確認なしで解析へ
+  relaxedSimd: true,       // エンジンに relaxed SIMD 版を使う（使えない端末では自動で従来版）
   engine: { Threads: 1, USI_Hash: 64 },
   classify: { ...DEFAULTS },
 };
@@ -33,12 +34,13 @@ export async function getSettings() {
     classify: { ...SETTINGS_DEFAULT.classify, ...(s.classify || {}) },
   };
 }
-export async function saveSettings(s) { await store.kvSet('settings', s); engine.setOptions(s.engine); }
+export async function saveSettings(s) { await store.kvSet('settings', s); engine.useRelaxed = s.relaxedSimd !== false; engine.setOptions(s.engine); }
 
 export async function init() {
   await store.persist();
   for (const prof of ['quest', 'wars', 'photo', 'book']) await seedTemplates(prof);
   const s = await getSettings();
+  engine.useRelaxed = s.relaxedSimd !== false;
   engine.setOptions(s.engine);
   await migrateVision(s.classify);
   // 前回、途中で閉じたものを戻す
@@ -188,7 +190,7 @@ export async function runQueue() {
           // 棋譜から拾った局面で、問題にならなかったもの（分類なし）は残さない
           if (p.source === 'kifu' && !p.manualCategory && r.category === '分類なし') { await removePosition(p); kifuJob.dropped++; emit('kifu', kifuJob); continue; }
           const keep = p.manualCategory ? { category: p.category } : { category: r.category };
-          await updatePosition(p.id, { ...keep, status: 'ready', reason: r.reason, analysis: { lines: r.lines, threat: r.threat || null, engine: r.engine, analyzedAt: r.analyzedAt, autoCategory: r.category }, answer: r.answer || null, error: '' });
+          await updatePosition(p.id, { ...keep, status: 'ready', reason: r.reason, analysis: { lines: r.lines, threat: r.threat || null, engine: r.engine, nps: r.nps || 0, simd: r.simd || '', analyzedAt: r.analyzedAt, autoCategory: r.category }, answer: r.answer || null, error: '' });
         }
       } catch (e) {
         console.error(e);

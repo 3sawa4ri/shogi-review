@@ -3,7 +3,7 @@ import { store, updatePosition, removePosition } from '../store.js';
 import { Position, toUSI } from '../shogi.js';
 import { BoardView, MoveInput } from '../ui/board.js';
 import { CATEGORIES, evalLabel, solveInWorker } from '../classify.js';
-import { engine, score } from '../engine.js';
+import { engine, score, npsText } from '../engine.js';
 import { VISION, VISION_MS, VISION_MAX_MOVES, visionAnswer, pickReply, judge, evText } from '../vision.js';
 import { next as srsNext, dueLabel } from '../srs.js';
 import { reanalyze, getSettings } from '../pipeline.js';
@@ -309,7 +309,8 @@ export async function renderProblem(root, id, { review = null } = {}) {
       const pj = at.pvJa(l.pv, 9);
       return `<tr><td>${esc(pj[0] || l.move)}</td><td class="num">${esc(ev(l))}</td><td class="num">${l.depth}</td><td class="pv">${esc(pj.slice(1).join(' '))}</td></tr>`;
     }).join('')}</tbody></table>
-      <p class="note">読みの深さ ${st.depth || 0}手（いちばん深い読みは ${st.seldepth || 0}手先）・ノード数 ${(st.nodes || 0).toLocaleString('ja-JP')}・${((st.timeMs || ms) / 1000).toFixed(1)}秒${st.nps ? `（1秒あたり ${st.nps.toLocaleString('ja-JP')}）` : ''}</p>
+      ${st.nps ? `<p class="sub"><strong>${esc(npsText(st))}</strong></p>` : ''}
+      <p class="note">読みの深さ ${st.depth || 0}手（いちばん深い読みは ${st.seldepth || 0}手先）・ノード数 ${(st.nodes || 0).toLocaleString('ja-JP')}・${((st.timeMs || ms) / 1000).toFixed(1)}秒</p>
       <p class="note">${esc(engine.name || '')}</p>`;
   }
 
@@ -455,7 +456,7 @@ export async function renderProblem(root, id, { review = null } = {}) {
         <dt>登録</dt><dd>${new Date(p.createdAt).toLocaleDateString('ja-JP')}${p.profile ? '・' + esc(profileName(p.profile)) : ''}</dd>
       </dl>
       <h2>候補手</h2>
-      ${lines.length ? (revealed ? `<table class="cands"><thead><tr><th>手</th><th>評価値</th><th>読み筋</th></tr></thead><tbody>${lines.map(l => `<tr><td>${esc(l.ja)}</td><td class="num">${esc(evalLabel(l))}</td><td class="pv">${esc((l.pvJa || []).slice(1, 9).join(' '))}</td></tr>`).join('')}</tbody></table>${thr ? `<p class="note">相手の狙い: ${thr.inCheck ? '王手がかかっています' : esc((thr.pv || []).join(' '))}</p>` : ''}<p class="note">${esc(p.analysis.engine || '')}</p>`
+      ${lines.length ? (revealed ? `<table class="cands"><thead><tr><th>手</th><th>評価値</th><th>読み筋</th></tr></thead><tbody>${lines.map(l => `<tr><td>${esc(l.ja)}</td><td class="num">${esc(evalLabel(l))}</td><td class="pv">${esc((l.pvJa || []).slice(1, 9).join(' '))}</td></tr>`).join('')}</tbody></table>${thr ? `<p class="note">相手の狙い: ${thr.inCheck ? '王手がかかっています' : esc((thr.pv || []).join(' '))}</p>` : ''}<p class="note">${esc(p.analysis.engine || '')}${p.analysis.nps ? `・NPS ${p.analysis.nps.toLocaleString('ja-JP')}${p.analysis.simd ? `（${esc(p.analysis.simd)}）` : ''}` : ''}</p>`
         : '<button class="b small" id="reveal">答えを見ずに候補手を表示</button>') : '<p class="sub">まだ解析されていません</p>'}
       <h2>タグ</h2>
       <div class="chips" id="tags">${(p.tags || []).map(t => `<button class="chip on" data-del="${esc(t)}" aria-label="${esc(t)}を外す">${esc(t)}<span class="x">×</span></button>`).join('')}</div>

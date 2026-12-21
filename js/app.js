@@ -3,7 +3,7 @@ import { store, onChange, addPosition, updatePosition } from './store.js';
 import { init, addImages, getSettings, saveSettings, progress, runQueue, takeShared } from './pipeline.js';
 import { CATEGORIES, DEFAULTS } from './classify.js';
 import { PROFILES, clearCache } from './recognize/reader.js';
-import { engine } from './engine.js';
+import { engine, npsText } from './engine.js';
 import { isDue, dueLabel } from './srs.js';
 import { renderProblem } from './views/problem.js';
 import { miniBoardSVG } from './ui/board.js';
@@ -114,7 +114,7 @@ async function renderHome() {
 }
 
 function engineLine() {
-  if (engine.status === 'ready') return `エンジン: ${esc(engine.name)}（準備できています）`;
+  if (engine.status === 'ready') return `エンジン: ${esc(engine.name)}・${esc(engine.kind)}（準備できています）${engine.lastStats && engine.lastStats.nps ? `<br>最後の解析: ${esc(npsText(engine.lastStats, false))}` : ''}`;
   if (engine.status === 'loading') return 'エンジンを準備しています…';
   if (engine.status === 'error') return `エンジンを動かせません: ${esc(engine.error)}`;
   return 'エンジン: つようら王11micro（解析のときに読み込みます）';
@@ -339,6 +339,8 @@ async function renderSettings() {
       <div class="field"><label for="th">スレッド数（この端末のCPU: ${cores}）</label><input type="number" id="th" min="1" max="${Math.max(1, cores - 1)}" value="${s.engine.Threads}"></div>
       <div class="field"><label for="hash">置換表のメモリ（MB）</label><select id="hash">${[16, 32, 64, 128, 256].map(v => `<option${v === s.engine.USI_Hash ? ' selected' : ''}>${v}</option>`).join('')}</select></div>
     </div>
+    <label class="btns" style="min-height:44px"><input type="checkbox" id="relaxed"${s.relaxedSimd !== false ? ' checked' : ''} style="width:22px;height:22px"> relaxed SIMD（速い命令）を使う</label>
+    <p class="note">切り替えは、アプリを開き直したときから効きます。使えない端末では自動で従来の版になります。</p>
     <div class="btns"><button class="b small" id="warm">エンジンを準備する</button></div>
     <h2>分類のしきい値</h2>
     <div class="grid2">${fields.map(([k, l, mn, mx, st]) => `<div class="field"><label for="f_${k}">${esc(l)}</label><input type="number" id="f_${k}" data-k="${k}" min="${mn}" max="${mx}" step="${st}" value="${s.classify[k]}"></div>`).join('')}</div>
@@ -369,6 +371,7 @@ async function renderSettings() {
   const save = async () => { await saveSettings(s); toast('保存しました'); };
   $('#th').addEventListener('change', e => { s.engine.Threads = Math.max(1, Math.min(cores, +e.target.value || 1)); save(); });
   $('#hash').addEventListener('change', e => { s.engine.USI_Hash = +e.target.value; save(); });
+  $('#relaxed').addEventListener('change', e => { s.relaxedSimd = e.target.checked; save(); });
   main.querySelectorAll('[data-k]').forEach(inp => inp.addEventListener('change', () => { s.classify[inp.dataset.k] = +inp.value; save(); }));
   $('#resetCls').addEventListener('click', async () => { s.classify = { ...DEFAULTS }; await save(); renderSettings(); });
   $('#reAll').addEventListener('click', async () => {

@@ -71,7 +71,7 @@ export async function classify(sfen, cfg = {}, onStep = () => {}) {
   const sc = lines.map(score);
   const top = lines[0];
   const view = lines.map(l => lineView(pos, l));
-  const base = { lines: view, legal: nLegal, engine: engine.name, analyzedAt: Date.now() };
+  const base = { lines: view, legal: nLegal, engine: engine.name, nps: (lines.stats && lines.stats.nps) || 0, simd: engine.kind, analyzedAt: Date.now() };
 
   // 1・2: 手番側に詰みがある
   if (top.mate > 0) {

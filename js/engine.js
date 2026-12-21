@@ -7,6 +7,8 @@
 //
 // analyze() の結果: [{move, cp, mate, depth, seldepth, nodes, pv:[USI...]}]（評価値の高い順）
 // 配列の stats に、探索全体の {depth, seldepth, nodes, nps, timeMs}（最後に届いた値）を付ける
+// relaxed SIMD（速い命令）に対応した端末では engine/yaneuraou.tsuyou.relaxed.wasm を、
+// そうでなければ従来の engine/yaneuraou.tsuyou.wasm を使う（JS 側の2ファイルは共通）。
 // 評価値は手番側から見た値。mate は詰みまでの手数（負なら手番側が詰まされる）。
 
 export const MATE_BASE = 32000;
@@ -25,7 +27,13 @@ class Engine {
     this.options = { Threads: 1, USI_Hash: 64 };
     this.status = 'idle'; // idle | loading | ready | error
     this.error = '';
+    this.useRelaxed = true; // relaxed SIMD 版を使う（設定で切れる。読み込みの前に決める）
+    this.relaxed = false;   // 実際に relaxed SIMD 版を読み込んだか
+    this.lastStats = null;  // 最後の解析の {depth, seldepth, nodes, nps, timeMs}
   }
+
+  // 読み込んだエンジンの種類（画面に出す）
+  get kind() { return this.mod ? (this.relaxed ? 'relaxed SIMD' : '通常の SIMD') : ''; }
 
   supported() {
     return typeof SharedArrayBuffer !== 'undefined' && self.crossOriginIsolated !== false;
@@ -50,7 +58,7 @@ class Engine {
         await loadScript(BASE + 'yaneuraou.tsuyou.js');
         const factory = self.YaneuraOu_Tsuyou;
         if (!factory) throw new Error('エンジンの読み込みに失敗しました');
-        const wasmBinary = await (await fetch(BASE + 'yaneuraou.tsuyou.wasm')).arrayBuffer();
+        const wasmBinary = await this._loadWasm();
         const mod = await factory({
           wasmBinary,
           locateFile: f => BASE + f,
@@ -84,6 +92,19 @@ class Engine {
       }
     })();
     return this.loading;
+  }
+
+  // エンジン本体（.wasm）を取ってくる。relaxed SIMD 版がこの端末で使えるかは WebAssembly.validate で確かめる
+  async _loadWasm() {
+    const get = async f => { const r = await fetch(BASE + f); if (!r.ok) throw new Error('エンジンのファイルを読み込めませんでした'); return r.arrayBuffer(); };
+    this.relaxed = false;
+    if (this.useRelaxed) {
+      try {
+        const b = await get('yaneuraou.tsuyou.relaxed.wasm');
+        if (WebAssembly.validate(b)) { this.relaxed = true; return b; }
+      } catch (e) { /* 従来版にする */ }
+    }
+    return get('yaneuraou.tsuyou.wasm');
   }
 
   // スレッドの入れ物（Web Worker）を先に用意しておく。
@@ -164,7 +185,9 @@ class Engine {
       if (!cur || d.depth > cur.depth) best.set(d.move, d);
     }
     const out = [...best.values()].sort((a, b) => score(b) - score(a)).slice(0, Math.max(want, 1));
+    if (!stats.nps && stats.nodes && stats.timeMs) stats.nps = Math.round(stats.nodes * 1000 / stats.timeMs);
     out.stats = stats;
+    this.lastStats = { ...stats };
     return out;
   }
 }
@@ -206,6 +229,12 @@ function parseInfo(line) {
   if (!d.pv.length || d.bound) return null; // 探索窓の外の値は使わない
   d.move = d.pv[0];
   return d;
+}
+
+// NPS（1秒あたりに読んだ局面の数）を画面向けの文字にする
+export function npsText(stats, withKind = true) {
+  if (!stats || !stats.nps) return '';
+  return `NPS ${stats.nps.toLocaleString('ja-JP')}${withKind && engine.kind ? `（${engine.kind}）` : ''}`;
 }
 
 function loadScript(src) {

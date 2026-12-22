@@ -113,6 +113,24 @@ function cleanErr(e) {
   return new Error(String(e && e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
 }
 
+// 同期先と鍵の控え（Android アプリ版だけ）。WebView の保存領域が消えても残る場所に置く。
+// Web 版・Windows 版・古い殻では何もしない
+const canKeep = () => inAndroid && (globalThis.Capacitor.PluginHeaders || []).some(h => h && h.name === 'Keep');
+
+// 控えを書く（null なら消す）
+export async function keepSync(cfg) {
+  if (!canKeep()) return;
+  if (cfg) await globalThis.Capacitor.nativePromise('Keep', 'save', { text: JSON.stringify(cfg) });
+  else await globalThis.Capacitor.nativePromise('Keep', 'clear', {});
+}
+
+// 控えを読む（なければ null）
+export async function keptSync() {
+  if (!canKeep()) return null;
+  const r = await globalThis.Capacitor.nativePromise('Keep', 'load', {});
+  return r && r.text ? JSON.parse(r.text) : null;
+}
+
 // 他のアプリから共有された画像を取り出す（File の配列）
 export async function takeNativeShared() {
   if (!inAndroid) return [];

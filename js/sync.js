@@ -1,10 +1,11 @@
 // 端末どうしの同期。利用者の GitHub の非公開リポジトリに 1 つの JSON ファイルを置き、各端末がそれと合わせる。
 // 利用者が設定でリポジトリと鍵（トークン）を入れたときだけ動く。通信先は api.github.com だけ（AGENTS.md の例外）
 // 同期するもの: 解析済みの局面（正誤記録・タグ・メモを含む）、マインドセットの言葉、タスクと1日の記録、消した記録。画像と設定（通知の設定を含む）は同期しない
-// 設定は kv の sync = {repo, token}、結果は kv の syncState = {at, ok, msg}
+// 設定は kv の sync = {repo, token, restoredAt?}（Android アプリ版は控えを WebView の外にも置く）、結果は kv の syncState = {at, ok, msg}
 import { store, emit, onChange } from './store.js';
 import { loadQuotes, saveQuotes } from './mind.js';
 import { loadTasks, saveTasks, loadDays, saveDays } from './tasks.js';
+import { keepSync, keptSync } from './native.js';
 
 const API = 'https://api.github.com';
 export const SYNC_FILE = 'shogi-lab-sync.json';
@@ -138,7 +139,28 @@ export async function testRepo(cfg) {
 // ------------------------------------------------------------ 端末側
 
 export async function getSyncConfig() { return store.kvGet('sync', null); }
-export async function setSyncConfig(cfg) { await store.kvSet('sync', cfg); }
+export async function setSyncConfig(cfg) {
+  await store.kvSet('sync', cfg);
+  await keepSync(cfg).catch(e => console.warn('控えを保存できませんでした', e));
+}
+// 同期をやめる（控えを先に消す。残っていると次の起動で戻ってしまう）
+export async function clearSyncConfig() {
+  await keepSync(null);
+  await store.del('kv', 'sync'); await store.del('kv', 'syncState');
+}
+// 起動時: 端末の保存が消えて同期先がなくなっていたら、控えから戻す（戻したら true）
+export async function restoreSyncConfig() {
+  try {
+    const cfg = await getSyncConfig();
+    if (cfg) { await keepSync(cfg); return false; }
+    const kept = await keptSync();
+    if (!kept || !kept.repo || !kept.token) return false;
+    // 最初から入っている問題は入れ直さない（消したものや直したものを、同期で上書きしないため）
+    await store.kvSet('seededLegacy', true);
+    await setSyncConfig({ ...kept, restoredAt: Date.now() });
+    return true;
+  } catch (e) { console.warn('同期先の控えを確かめられませんでした', e); return false; }
+}
 export async function syncState() { return store.kvGet('syncState', null); }
 
 // この端末の同期データを作る

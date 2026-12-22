@@ -16,7 +16,7 @@ import { inApp, APP_KIND, canUpdateApp, checkAppUpdate, installAppUpdate, saveFi
 import { renderTasks, homeTaskCard } from './views/tasks.js';
 import { loadTasks, saveTasks, loadDays, saveDays } from './tasks.js';
 import { startNotify } from './notify.js';
-import { syncNow, startSync, getSyncConfig, setSyncConfig, syncState, testRepo } from './sync.js';
+import { syncNow, startSync, getSyncConfig, setSyncConfig, clearSyncConfig, restoreSyncConfig, syncState, testRepo } from './sync.js';
 
 const main = document.getElementById('main');
 
@@ -415,6 +415,7 @@ async function syncHTML() {
     <div class="btns"><button class="b small" id="syStart">保存して同期を始める</button></div>
     <p class="note" id="syMsg" aria-live="polite"></p>`;
   return `<p class="sub">同期先: <strong>${esc(cfg.repo)}</strong><br>最後の同期: <strong id="syAt">${await syncStateText()}</strong></p>
+    ${cfg.restoredAt ? `<p class="sub">端末の保存が消えていたため、${new Date(cfg.restoredAt).toLocaleString('ja-JP')} に同期先を自動で戻しました。</p>` : ''}
     <p class="sub">開いたとき・記録が変わって1分後・閉じるときに自動で同期します。</p>
     <div class="btns"><button class="b small" id="syNow">今すぐ同期</button><button class="b small danger" id="syStop">この端末の同期をやめる</button></div>
     <p class="note" id="syMsg" aria-live="polite"></p>`;
@@ -452,7 +453,7 @@ function bindSync() {
   let arm = 0;
   if ($('#syStop')) $('#syStop').addEventListener('click', async e => {
     if (!arm || Date.now() - arm > 4000) { arm = Date.now(); e.target.textContent = 'もう一度押すとやめます'; return; }
-    await store.del('kv', 'sync'); await store.del('kv', 'syncState');
+    try { await clearSyncConfig(); } catch (x) { say('やめられませんでした: ' + (x.message || x)); return; }
     toast('この端末の同期をやめました（データはそのまま残ります）'); renderSettings();
   });
 }
@@ -642,9 +643,11 @@ async function boot() {
     } catch (e) { console.warn(e); }
   }
   await init();
+  const restored = await restoreSyncConfig();
   await seedLegacy();
   startAutoBackup(() => backupData(false));
   startSync(inApp ? APP_KIND : 'Web版');
+  if (restored) toast('端末の保存が消えていたので、同期先を戻しました。まもなく同期します');
   startNotify();
   window.addEventListener('hashchange', route);
   onChange(kind => {

@@ -247,6 +247,7 @@ Capacitor で同じ HTML/JS を APK に包んだ。Web 版（GitHub Pages）も�
   自動バックアップは局面が変わって20秒後・アプリを閉じたとき・設定の「今すぐバックアップ」で `自動バックアップ.json` を上書き。
   最初から入っている問題（legacy）しかないときは書き出さない。入れ直すと前のファイルに上書きできず「(1)」つきの別名になる
 - `SharePlugin.java`：他のアプリの「共有」から画像を受け取る（manifest の SEND / SEND_MULTIPLE）。画面側は `takeShared()`
+- `KeepPlugin.java`：同期先と鍵の控えを、WebView の保存領域の外（アプリ専用の noBackupFilesDir）に置く（下の「端末どうしの同期」）
 - 設定のバージョン欄はアプリ版では「アプリ版（sw.js の VER の番号）」。更新は設定の「更新を確かめる」→「更新する」（下の「アプリ内の更新」）
 - APK の版の番号（versionCode）は sw.js の VER の数字（build.gradle が読む）。PC で作っても GitHub で作っても同じ
 
@@ -306,6 +307,9 @@ Android Studio で `android-app/android` を開き、スマホを USB（また�
    - PC: https://3sawa4ri.github.io/shogi-review/ を Chrome か Edge で開く
    - サブスマホ（Android）: アプリ版を入れる（同じ PC の Android Studio でそのスマホに ▶）か、Web 版を開く
 - 鍵はその端末の中（IndexedDB の kv）だけに保存し、書き出すバックアップには入れない
+- Android アプリ版だけは、同じ端末の WebView の外にも控えを置く（`KeepPlugin.java`、2026-12-22〜）。WebView の保存領域は丸ごと消えることがあるため。
+  起動時に同期先がなく控えがあれば戻し、同期で局面と記録を取り戻す（`restoreSyncConfig`）。戻した日時は設定の同期の欄に出る。
+  画像と設定（エンジンなど）は同期していないので戻らない。アプリを消すと控えも消える
 - 「この端末の同期をやめる」は鍵を消すだけ。データは端末にもリポジトリにも残る
 
 ### 消えてしまった局面を取り戻したいとき

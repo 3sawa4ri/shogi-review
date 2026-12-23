@@ -4,7 +4,7 @@
 // 設定は kv の sync = {repo, token, restoredAt?}（Android アプリ版は控えを WebView の外にも置く）、結果は kv の syncState = {at, ok, msg}
 import { store, emit, onChange } from './store.js';
 import { loadQuotes, saveQuotes } from './mind.js';
-import { loadTasks, saveTasks, loadDays, saveDays } from './tasks.js';
+import { loadTasks, saveTasks, loadDays, saveDays, mergeSubs } from './tasks.js';
 import { keepSync, keptSync } from './native.js';
 
 const API = 'https://api.github.com';
@@ -38,13 +38,18 @@ function mergeList(a, b, deleted, pick) {
 // 更新日時が新しいほう
 const newer = (x, y) => ((x.updatedAt || 0) >= (y.updatedAt || 0) ? x : y);
 
-// 同じタスクの2つの版をまとめる（中身は新しいほう、プロジェクトの進み具合の記録は両方を合わせる）
+// 同じタスクの2つの版をまとめる（中身は新しいほう、プロジェクトの進み具合の記録は両方を合わせる、サブタスクは1件ずつ合わせる）
 export function mergeTask(a, b) {
   const base = newer(a, b);
-  if (!(a.log || []).length && !(b.log || []).length) return base;
-  const seen = new Map();
-  for (const x of [...(a.log || []), ...(b.log || [])]) seen.set(x.at, x);
-  return { ...base, log: [...seen.values()].sort((x, y) => x.at - y.at).slice(-400) };
+  const out = { ...base };
+  if ((a.log || []).length || (b.log || []).length) {
+    const seen = new Map();
+    for (const x of [...(a.log || []), ...(b.log || [])]) seen.set(x.at, x);
+    out.log = [...seen.values()].sort((x, y) => x.at - y.at).slice(-400);
+  }
+  // サブタスクは1件ずつ、新しく直したほうを残す
+  if ((a.subs || []).length || (b.subs || []).length) out.subs = mergeSubs(a.subs, b.subs, base === a);
+  return out;
 }
 
 // 2つの同期データを1つにまとめる

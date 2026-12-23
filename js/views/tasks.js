@@ -2,6 +2,7 @@
 import { esc, toast, goto, ls } from '../util.js';
 import {
   KINDS, REMIND_CHOICES, FOCUS_CHOICES, loadTasks, loadDays, getDay, updateDay, addTask, updateTask, deleteTask, setProgress, reorderTasks, moveInOrder, parseTags,
+  liveSubs, subRatio, addSub, updateSub, removeSub, moveSub, subToToday,
   getNotifyCfg, setNotifyCfg, dayKey, periodOf, isCurrent, leftovers, sortTasks, bedTimeAt, bedHM, activeDayKey, hm, fmtDur, dayLabel, pctAt, streak, prevDay, dayStart,
 } from '../tasks.js';
 import { askPermission, reschedule, testNotify } from '../notify.js';
@@ -28,6 +29,33 @@ export async function renderTasks(root, arg) {
 // ------------------------------------------------------------ 今日の画面
 let tick = null;
 let editing = null; // 直している途中のタスクの id（描き直しても開いたままにする）
+let subEditing = null; // 直している途中のサブタスク 'プロジェクトのid:サブタスクのid'
+
+// サブタスクの欄を閉じたプロジェクト（ふだんは開いておき、やることが見えるようにする）
+const closedProjects = () => { try { return new Set(JSON.parse(ls.get('taskClosedProjects', '[]'))); } catch (e) { return new Set(); } };
+function toggleProject(id) { const c = closedProjects(); if (c.has(id)) c.delete(id); else c.add(id); ls.set('taskClosedProjects', JSON.stringify([...c])); }
+
+// プロジェクトのサブタスクの欄
+function subsHTML(t, linked) {
+  const subs = liveSubs(t), r = subRatio(t), firstOpen = subs.find(x => !x.doneAt);
+  const row = x => {
+    const k = `${t.id}:${x.id}`;
+    if (subEditing === k) {
+      return `<li class="sedit" data-sub="${esc(k)}"><input type="text" class="sTitle" value="${esc(x.title)}" aria-label="サブタスクの名前" autocomplete="off">
+        <div class="btns"><button class="b small" data-smove="-1">↑ 上へ</button><button class="b small" data-smove="1">↓ 下へ</button><span style="flex:1"></span>
+        <button class="b small pri" data-ssave="1">保存</button><button class="b small" data-scancel="1">やめる</button><button class="b small danger" data-sdel="1">消す</button></div></li>`;
+    }
+    const isNext = firstOpen && x.id === firstOpen.id;
+    return `<li class="srow${x.doneAt ? ' done' : ''}${isNext ? ' next' : ''}" data-sub="${esc(k)}"><label class="chk"><input type="checkbox" data-subcheck="${esc(k)}"${x.doneAt ? ' checked' : ''}><span>${esc(x.title)}${isNext ? ' <span class="nextlab">次の一歩</span>' : ''}</span></label>
+      ${x.doneAt ? '' : linked.has(x.id) ? '<span class="ttag on">今日</span>' : `<button class="b tiny" data-subtoday="${esc(k)}" aria-label="「${esc(x.title)}」を今日のタスクに">今日へ</button>`}
+      <button class="x" data-subedit="${esc(k)}" aria-label="「${esc(x.title)}」を直す">✎</button></li>`;
+  };
+  return `<div class="subs">
+    ${subs.length ? `<ul class="sl">${subs.map(row).join('')}</ul>` : '<p class="note">やることを小さく分けて書き出すと、次の一歩が見えます。</p>'}
+    <form class="addrow" data-addsub="${esc(t.id)}"><input type="text" placeholder="やること（サブタスク）" aria-label="「${esc(t.title)}」のサブタスクを追加" autocomplete="off"><button class="b small">追加</button></form>
+    ${r.total && r.pct !== (t.pct || 0) ? `<button class="b small" data-syncpct="${esc(t.id)}" data-v="${r.pct}">％をサブタスクに合わせる（${r.pct}%）</button>` : ''}
+  </div>`;
+}
 
 // タスクを直す欄（名前・タグ・並べ替え）
 function editRowHTML(t) {
@@ -50,15 +78,20 @@ async function renderToday(root) {
   const row = t => {
     if (editing === t.id) return editRowHTML(t);
     const on = t.kind === 'daily' ? !!checks[t.id] : !!t.doneAt;
-    return `<li class="trow${on ? ' done' : ''}" data-id="${esc(t.id)}"><label class="chk"><input type="checkbox" data-check="${esc(t.id)}"${on ? ' checked' : ''}><span>${esc(t.title)}${tagsHTML(t)}</span></label>${editBtn(t)}${delBtn(t)}</li>`;
+    const from = t.link && tasks.find(x => x.id === t.link.pid);
+    return `<li class="trow${on ? ' done' : ''}" data-id="${esc(t.id)}"><label class="chk"><input type="checkbox" data-check="${esc(t.id)}"${on ? ' checked' : ''}><span>${esc(t.title)}${from ? ` <span class="ttags"><span class="ttag proj">${esc(from.title)}</span></span>` : ''}${tagsHTML(t)}</span></label>${editBtn(t)}${delBtn(t)}</li>`;
   };
   const delBtn = t => `<button class="x" data-del="${esc(t.id)}" aria-label="「${esc(t.title)}」を${t.kind === 'daily' ? 'やめる' : '消す'}">×</button>`;
   const proj = t => {
     if (editing === t.id) return editRowHTML(t);
-    const since = t.pct - pctAt(t, dayStart(key));
+    const since = t.pct - pctAt(t, dayStart(key)), r = subRatio(t), open = !closedProjects().has(t.id);
+    const linked = new Set(cur.filter(x => x.kind === 'today' && x.link && x.link.pid === t.id && !x.dropped).map(x => x.link.sid));
     return `<li class="prow" data-id="${esc(t.id)}"><div class="ph"><span>${esc(t.title)}${tagsHTML(t)}</span><strong>${t.pct || 0}%</strong>${editBtn(t)}${delBtn(t)}</div>
       <input type="range" min="0" max="100" step="5" value="${t.pct || 0}" data-pct="${esc(t.id)}" aria-label="${esc(t.title)}の進み具合">
-      <span class="sub">${since > 0 ? `今日 +${since}%` : since < 0 ? `今日 ${since}%` : '今日はまだ'}${t.pct >= 100 ? '・完了' : ''}</span></li>`;
+      <div class="pfoot"><span class="sub">${since > 0 ? `今日 +${since}%` : since < 0 ? `今日 ${since}%` : '今日はまだ'}${t.pct >= 100 ? '・完了' : ''}</span>
+        <button class="b tiny" data-toggleproj="${esc(t.id)}" aria-expanded="${open}">${r.total ? `やること ${r.done}/${r.total}` : 'やることを書く'} ${open ? '▾' : '▸'}</button></div>
+      ${r.total ? `<div class="sbar" aria-hidden="true"><i style="width:${r.pct}%"></i></div>` : ''}
+      ${open ? subsHTML(t, linked) : ''}</li>`;
   };
   const addRow = k => `<form class="addrow" data-add="${k}"><input type="text" placeholder="${esc(ADD_HINT[k])}" aria-label="${esc(KINDS[k])}のタスクを追加" autocomplete="off"><button class="b small">追加</button></form>`;
   const leftKind = { today: '今日', month: '今月', year: '今年' };
@@ -198,6 +231,23 @@ function bindToday(root, key, main) {
     }
     if (b.id === 'cancelBed') { setDraft(null); again(); return; }
     if (b.dataset.edit) { editing = b.dataset.edit; again(); return; }
+    // サブタスク
+    if (b.dataset.toggleproj) { toggleProject(b.dataset.toggleproj); again(); return; }
+    if (b.dataset.subedit) { subEditing = b.dataset.subedit; again(); const i = main.querySelector('li.sedit .sTitle'); if (i) i.focus(); return; }
+    if (b.dataset.subtoday) { const [pid, sid] = b.dataset.subtoday.split(':'); const n = await subToToday(pid, sid, key); if (n) toast(`今日のタスクに「${n.title}」を入れました`); again(); return; }
+    if (b.dataset.syncpct) { await setProgress(b.dataset.syncpct, Number(b.dataset.v)); again(); return; }
+    const se = b.closest('li.sedit');
+    if (se) {
+      const [pid, sid] = se.dataset.sub.split(':');
+      if (b.dataset.scancel) { subEditing = null; again(); return; }
+      if (b.dataset.sdel) {
+        if (b.dataset.arm !== '1') { b.dataset.arm = '1'; b.textContent = '本当に消す？'; setTimeout(() => { if (b.isConnected) { b.dataset.arm = ''; b.textContent = '消す'; } }, 3000); return; }
+        await removeSub(pid, sid); subEditing = null; again(); return;
+      }
+      const title = se.querySelector('.sTitle').value.trim();
+      if (b.dataset.ssave) { if (!title) { toast('名前を入れてください'); return; } await updateSub(pid, sid, { title }); subEditing = null; again(); return; }
+      if (b.dataset.smove) { if (title) await updateSub(pid, sid, { title }); await moveSub(pid, sid, Number(b.dataset.smove)); again(); return; }
+    }
     const ed = b.closest('li.tedit');
     if (ed) {
       const id = ed.dataset.id;
@@ -254,6 +304,13 @@ function bindToday(root, key, main) {
       setDraft({ key, wake: pickedBed(edit ? 'wake2' : 'wake'), bed: pickedBed(edit ? 'bed2' : 'bed'), editing: edit });
       return;
     }
+    if (el.dataset.subcheck) {
+      // サブタスクを済ませたら、そこから送った今日のタスクも同じにする
+      const [pid, sid] = el.dataset.subcheck.split(':'), at = el.checked ? Date.now() : 0;
+      await updateSub(pid, sid, { doneAt: at });
+      for (const x of (await loadTasks()).filter(x => x.kind === 'today' && x.link && x.link.sid === sid && x.period === key)) await updateTask(x.id, { doneAt: at });
+      again(); return;
+    }
     if (el.dataset.check) {
       const t = (await loadTasks()).find(x => x.id === el.dataset.check);
       if (!t) return;
@@ -261,7 +318,11 @@ function bindToday(root, key, main) {
         const d = await getDay(key), checks = { ...(d.checks || {}) };
         if (el.checked) checks[t.id] = Date.now(); else delete checks[t.id];
         await updateDay(key, { checks });
-      } else await updateTask(t.id, { doneAt: el.checked ? Date.now() : 0 });
+      } else {
+        await updateTask(t.id, { doneAt: el.checked ? Date.now() : 0 });
+        // サブタスクから送った今日のタスクなら、プロジェクトのサブタスクも済みにする
+        if (t.link) { await updateSub(t.link.pid, t.link.sid, { doneAt: el.checked ? Date.now() : 0 }); again(); return; }
+      }
       el.closest('li').classList.toggle('done', el.checked);
       updateCounts(root);
       return;
@@ -279,9 +340,10 @@ function bindToday(root, key, main) {
   });
   // 直す欄で Enter を押したら保存する
   root.addEventListener('keydown', e => {
-    if (e.key !== 'Enter' || e.isComposing || !e.target.closest('li.tedit')) return;
+    const box = e.target.closest('li.tedit, li.sedit');
+    if (e.key !== 'Enter' || e.isComposing || !box) return;
     e.preventDefault();
-    e.target.closest('li.tedit').querySelector('[data-save]').click();
+    box.querySelector('[data-save], [data-ssave]').click();
   });
   // スライダーを動かしている間は％の表示だけ変える
   root.addEventListener('input', e => {
@@ -290,6 +352,15 @@ function bindToday(root, key, main) {
   });
   root.addEventListener('submit', async e => {
     e.preventDefault();
+    const fs = e.target.closest('form[data-addsub]');
+    if (fs) {
+      const title = fs.querySelector('input').value.trim();
+      if (!title) return;
+      await addSub(fs.dataset.addsub, title);
+      await again();
+      const n = main.querySelector(`form[data-addsub="${fs.dataset.addsub}"] input`); if (n) n.focus();
+      return;
+    }
     const f = e.target.closest('form[data-add]');
     if (!f) return;
     const inp = f.querySelector('input'), title = inp.value.trim();
@@ -329,6 +400,8 @@ async function renderLog(root) {
   const weekAgo = dayStart(today) - 6 * 86400000;
   // 日ごとの記録（記録がある日か、何か終えた日）
   const doneOn = k => tasks.filter(t => t.doneAt && dayKey(t.doneAt) === k && t.kind !== 'project');
+  // その日に済ませたサブタスク（今日のタスクとして済ませたものは「できたこと」に出るので除く）
+  const subsOn = k => tasks.filter(t => t.kind === 'project').flatMap(t => liveSubs(t).filter(x => x.doneAt && dayKey(x.doneAt) === k && !tasks.some(y => y.link && y.link.sid === x.id && y.doneAt)).map(x => [t, x]));
   const logKeys = [...new Set([...days.map(d => d.id), ...tasks.filter(t => t.doneAt).map(t => dayKey(t.doneAt))])].sort().reverse().slice(0, 60);
 
   root.innerHTML = `<div class="wrap">
@@ -338,7 +411,7 @@ async function renderLog(root) {
       <span class="dots" aria-label="直近14日で${keys.filter(k => byId.get(k) && byId.get(k).checks && byId.get(k).checks[t.id]).length}日">${keys.map(k => `<i class="${byId.get(k) && byId.get(k).checks && byId.get(k).checks[t.id] ? 'on' : ''}${k === today ? ' now' : ''}"></i>`).join('')}</span></li>`).join('')}</ul>`
       : '<p class="sub">毎日のタスクはまだありません。</p>'}
     <h2>プロジェクト</h2>
-    ${projects.length ? `<ul class="tl">${projects.map(t => { const d = (t.pct || 0) - pctAt(t, weekAgo); return `<li class="hrow"><span>${esc(t.title)}<br><span class="sub">この7日で ${d >= 0 ? '+' : ''}${d}%・記録${(t.log || []).length}回</span></span><span class="pbar"><i style="width:${t.pct || 0}%"></i><b>${t.pct || 0}%</b></span></li>`; }).join('')}</ul>`
+    ${projects.length ? `<ul class="tl">${projects.map(t => { const d = (t.pct || 0) - pctAt(t, weekAgo); return `<li class="hrow"><span>${esc(t.title)}<br><span class="sub">この7日で ${d >= 0 ? '+' : ''}${d}%・記録${(t.log || []).length}回${subRatio(t).total ? `・やること ${subRatio(t).done}/${subRatio(t).total}` : ''}</span></span><span class="pbar"><i style="width:${t.pct || 0}%"></i><b>${t.pct || 0}%</b></span></li>`; }).join('')}</ul>`
       : '<p class="sub">プロジェクトはまだありません。</p>'}
     <h2>日ごとの記録</h2>
     ${logKeys.length ? logKeys.map(k => {
@@ -350,6 +423,7 @@ async function renderLog(root) {
         <span class="sub">${d.bedAt ? `${d.wakeAt ? bedHM(k, d.wakeAt) : ''}〜${bedHM(k, d.bedAt)}・` : ''}今日 ${todays.filter(t => t.doneAt).length}/${todays.length}・毎日 ${dn}</span></summary>
         ${done.length ? `<p>できたこと: ${done.map(t => esc(t.title)).join('、')}</p>` : ''}
         ${dn ? `<p>毎日: ${Object.keys(d.checks).map(id => esc((tasks.find(t => t.id === id) || { title: '（消したタスク）' }).title)).join('、')}</p>` : ''}
+        ${subsOn(k).length ? `<p>やること: ${subsOn(k).map(([t, x]) => `${esc(x.title)}（${esc(t.title)}）`).join('、')}</p>` : ''}
         ${moved.length ? `<p>プロジェクト: ${moved.map(([t, v]) => `${esc(t.title)} ${v > 0 ? '+' : ''}${v}%`).join('、')}</p>` : ''}
         ${d.note ? `<p class="dnote">${esc(d.note)}</p>` : ''}
       </details>`;

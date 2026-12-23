@@ -233,6 +233,23 @@ ul.tl .ttags{display:inline-flex;flex-wrap:wrap;gap:3px;margin-left:4px;vertical
 ul.tl .ttag{font-size:11px;line-height:1.5;padding:0 6px;border-radius:8px;background:var(--soft);color:var(--sub);text-decoration:none;display:inline-block}
 ul.tl>li.tedit{display:grid;gap:6px;padding:8px 2px;background:var(--soft);border-radius:8px}
 ul.tl>li.tedit input{width:100%}
+ul.tl .ttag.on{background:var(--acc);color:var(--card)}
+ul.tl .ttag.proj::before{content:"↳ "}
+.pfoot{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+button.b.tiny{min-height:30px;padding:0 10px;font-size:13px;border-radius:15px}
+.sbar{height:4px;border-radius:2px;background:var(--soft);overflow:hidden;margin:4px 0 2px}.sbar i{display:block;height:100%;background:var(--acc2)}
+.subs{margin:4px 0 2px 10px;padding-left:10px;border-left:2px solid var(--line)}
+ul.sl{list-style:none;margin:0;padding:0}
+ul.sl>li{display:flex;align-items:center;gap:6px;min-height:42px;border-bottom:1px dashed var(--line)}
+ul.sl label.chk{flex:1;font-size:15px;min-height:40px}
+ul.sl label.chk input{width:20px;height:20px;flex:none}
+ul.sl>li.done label span{color:var(--sub);text-decoration:line-through}
+ul.sl>li.next{background:linear-gradient(90deg,light-dark(#eef0dc,#232a17),transparent)}
+ul.sl .nextlab{font-size:11px;font-weight:700;color:var(--acc);margin-left:4px;white-space:nowrap}
+ul.sl button.x{flex:none;min-width:36px;min-height:36px;border:0;background:none;color:var(--sub);font-size:16px;cursor:pointer;border-radius:8px}
+ul.sl>li.sedit{display:grid;gap:6px;padding:6px 0;background:var(--soft);border-radius:8px}
+ul.sl>li.sedit input{width:100%}
+.subs form.addrow input{font-size:15px}
 ul.tl>li.prow{display:grid;gap:2px;padding:8px 2px}
 .prow .ph{display:flex;align-items:center;gap:8px}.prow .ph span{flex:1}
 .prow .ph strong{font:800 20px/1 var(--mincho);color:var(--acc)}

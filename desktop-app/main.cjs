@@ -117,6 +117,25 @@ ipcMain.handle('update-install', async e => {
   return true;
 });
 
+// 推定選択率のモデル（nyoki-mtl/shogi-human-policy v0.1.1）を取ってきて画面に渡す。設定で「取り込む」を押したときだけ動く
+const MODEL_URL = 'https://github.com/nyoki-mtl/shogi-human-policy/releases/download/v0.1.1/policy.safetensors';
+const MODEL_SIZE = 58922020;
+ipcMain.handle('model-fetch', async e => {
+  const res = await fetch(MODEL_URL, { headers: { 'User-Agent': 'Waitzkin' } });
+  if (!res.ok || !res.body) throw new Error('ダウンロードできませんでした（' + res.status + '）');
+  const buf = new Uint8Array(MODEL_SIZE);
+  let got = 0, last = -1;
+  for await (const chunk of res.body) {
+    if (got + chunk.length > MODEL_SIZE) throw new Error('ファイルの大きさが合いません');
+    buf.set(chunk, got);
+    got += chunk.length;
+    const pct = Math.floor(got * 100 / MODEL_SIZE);
+    if (pct !== last) { last = pct; e.sender.send('model-progress', pct); }
+  }
+  if (got !== MODEL_SIZE) throw new Error('ダウンロードが途中で切れました。もう一度押してください');
+  return buf;
+});
+
 // 窓を開く
 function createWindow() {
   const win = new BrowserWindow({

@@ -9,6 +9,7 @@ import { next as srsNext, dueLabel } from '../srs.js';
 import { reanalyze, getSettings } from '../pipeline.js';
 import { loadQuotes, pickFor, linkQuote } from '../mind.js';
 import { quoteHTML } from './mind.js';
+import { showHuman } from '../human.js';
 import { altLines, openMateTree } from './mate-tree.js';
 import { esc, catBadge, toast, copyText, imageURL, allTags, goto, ls } from '../util.js';
 
@@ -34,6 +35,8 @@ export async function renderProblem(root, id, { review = null } = {}) {
           <div class="mode"><span>検討</span><button class="b small" id="sBack">1手戻る</button><button class="b small" id="sReset">最初の局面</button><button class="b small" id="sEnd">検討をやめる</button></div>
           <div class="mode"><span>つようら王</span><select id="sTime" aria-label="読ませる時間"><option value="3000">3秒</option><option value="10000">10秒</option><option value="30000">30秒</option></select><button class="b small pri" id="sGo">この局面を読ませる</button></div>
           <div id="sOut"></div>
+          <div class="mode"><button class="b small" id="sHu" aria-pressed="false">人間の推定選択率を出す</button></div>
+          <div id="sHuman"></div>
         </div>
         <div class="ans hidden" id="ans"></div>
         <div id="quote"></div>
@@ -251,7 +254,8 @@ export async function renderProblem(root, id, { review = null } = {}) {
   // 自由に検討: 正誤は付けず、先手・後手どちらの駒も手番どおりに動かせる。今の局面から始める
   function startStudy() {
     clearInterval(timer); timer = null; replyTicket++;
-    study = { hist: [{ pos, last: view.last }] };
+    // 出題の局面から始めるときだけ、棋譜の手数が分かる（途中からなら盤の様子で見積もる）
+    study = { hist: [{ pos, last: view.last }], ply: pos.toSFEN() === Position.fromSFEN(p.sfen).toSFEN() ? knownPly() : 0 };
     done = false; busy = false; node = null;
     input.enabled = true; view.sel = null; view.render();
     $('#modeBox').classList.add('hidden');
@@ -259,7 +263,11 @@ export async function renderProblem(root, id, { review = null } = {}) {
     $('#studyBox').classList.remove('hidden');
     $('#sOut').innerHTML = '';
     say('検討中です。盤の駒を自由に動かせます（正誤の記録はしません）');
+    studyHuman();
   }
+
+  // 棋譜から拾った局面なら、その手数（分からなければ 0）
+  function knownPly() { return (p.kifu && p.kifu.ply) || 0; }
 
   function studyMove(m) {
     const ja = pos.moveJa(m, view.last);
@@ -283,6 +291,16 @@ export async function renderProblem(root, id, { review = null } = {}) {
     $('#sGo').disabled = false;
     const n = study.hist.length - 1;
     say(`検討中（${n}手進めた局面）${ja ? `：${ja}` : ''}。${pos.turn === 0 ? '☗先手' : '☖後手'}の番です`);
+    studyHuman();
+  }
+
+  // 検討中の局面の推定選択率（最初の局面からの手順も渡す）。先に自分で考えられるよう、ボタンで出しているときだけ
+  let huOn = ls.get('study-human', '') === '1';
+  function studyHuman(lines = null) {
+    const at = pos, box = $('#sHuman');
+    $('#sHu').setAttribute('aria-pressed', String(huOn));
+    if (!lines) box.innerHTML = ''; // 前の局面の表を残さない
+    if (huOn) showHuman(box, study.hist.map(h => h.pos), { ply: study.ply, lines: lines || [], stale: () => !study || pos !== at || !huOn });
   }
 
   // 今の局面をつようら王に読ませ、候補手を深さ・ノード数と一緒に出す
@@ -312,6 +330,7 @@ export async function renderProblem(root, id, { review = null } = {}) {
       ${st.nps ? `<p class="sub"><strong>${esc(npsText(st))}</strong></p>` : ''}
       <p class="note">読みの深さ ${st.depth || 0}手（いちばん深い読みは ${st.seldepth || 0}手先）・ノード数 ${(st.nodes || 0).toLocaleString('ja-JP')}・${((st.timeMs || ms) / 1000).toFixed(1)}秒</p>
       <p class="note">${esc(engine.name || '')}</p>`;
+    studyHuman(lines.map(l => l.move));
   }
 
   function playPV(pv, startAt) {
@@ -458,6 +477,7 @@ export async function renderProblem(root, id, { review = null } = {}) {
       <h2>候補手</h2>
       ${lines.length ? (revealed ? `<table class="cands"><thead><tr><th>手</th><th>評価値</th><th>読み筋</th></tr></thead><tbody>${lines.map(l => `<tr><td>${esc(l.ja)}</td><td class="num">${esc(evalLabel(l))}</td><td class="pv">${esc((l.pvJa || []).slice(1, 9).join(' '))}</td></tr>`).join('')}</tbody></table>${thr ? `<p class="note">相手の狙い: ${thr.inCheck ? '王手がかかっています' : esc((thr.pv || []).join(' '))}</p>` : ''}<p class="note">${esc(p.analysis.engine || '')}${p.analysis.nps ? `・NPS ${p.analysis.nps.toLocaleString('ja-JP')}${p.analysis.simd ? `（${esc(p.analysis.simd)}）` : ''}` : ''}</p>`
         : '<button class="b small" id="reveal">答えを見ずに候補手を表示</button>') : '<p class="sub">まだ解析されていません</p>'}
+      ${revealed && p.sfen ? '<h2>人間の推定選択率</h2><div id="human"></div>' : ''}
       <h2>タグ</h2>
       <div class="chips" id="tags">${(p.tags || []).map(t => `<button class="chip on" data-del="${esc(t)}" aria-label="${esc(t)}を外す">${esc(t)}<span class="x">×</span></button>`).join('')}</div>
       <div class="btns" style="margin-top:8px"><input type="text" id="tagIn" list="tagList" placeholder="タグを追加" style="flex:1;min-width:0"><datalist id="tagList">${tags.map(t => `<option value="${esc(t)}">`).join('')}</datalist><button class="b small" id="tagAdd">追加</button></div>
@@ -476,6 +496,7 @@ export async function renderProblem(root, id, { review = null } = {}) {
         <button class="b small danger" id="del">削除</button>
       </div>
       <div id="imgWrap" style="margin-top:14px"></div>`;
+    showHuman(side.querySelector('#human'), [Position.fromSFEN(p.sfen)], { ply: knownPly(), lines: lines.map(l => l.move) });
     if (p.imageId) {
       const url = await imageURL(p.imageId);
       if (url) side.querySelector('#imgWrap').innerHTML = `<details><summary class="sub" style="min-height:44px;display:flex;align-items:center;cursor:pointer">元の画像</summary><img src="${url}" alt="取り込んだ画像" style="width:100%;max-width:420px;border-radius:8px"></details>`;
@@ -540,10 +561,12 @@ export async function renderProblem(root, id, { review = null } = {}) {
   $('#sReset').addEventListener('click', () => {
     if (!study) return;
     study.hist = [{ pos: Position.fromSFEN(p.sfen), last: -1 }];
+    study.ply = knownPly();
     studyJump(0);
   });
   $('#sEnd').addEventListener('click', () => start());
   $('#sGo').addEventListener('click', studyAnalyze);
+  $('#sHu').addEventListener('click', () => { huOn = !huOn; ls.set('study-human', huOn ? '1' : ''); if (study) studyHuman(); });
   if (review) $('#next').addEventListener('click', () => review.next());
   root.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => { mode = b.dataset.mode; ls.set('tq-mode', mode); renderMode(); }));
   $('#ans').addEventListener('click', e => {

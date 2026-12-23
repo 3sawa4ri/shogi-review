@@ -12,4 +12,10 @@ contextBridge.exposeInMainWorld('desktopApp', {
     ipcRenderer.on('update-progress', on);
     return ipcRenderer.invoke('update-install').finally(() => ipcRenderer.removeListener('update-progress', on));
   },
+  // 推定選択率のモデルを取ってくる（中身を Uint8Array で返す。onProgress にダウンロードの % を渡す）
+  modelFetch: onProgress => {
+    const on = (e, pct) => { if (onProgress) onProgress(pct); };
+    ipcRenderer.on('model-progress', on);
+    return ipcRenderer.invoke('model-fetch').finally(() => ipcRenderer.removeListener('model-progress', on));
+  },
 });

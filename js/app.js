@@ -16,6 +16,7 @@ import { inApp, APP_KIND, canUpdateApp, checkAppUpdate, installAppUpdate, saveFi
 import { renderTasks, homeTaskCard } from './views/tasks.js';
 import { loadTasks, saveTasks, loadDays, saveDays } from './tasks.js';
 import { startNotify } from './notify.js';
+import { hasModel, importModel, fetchModel, canFetchModel, removeModel, MODEL_URL } from './human.js';
 import { syncNow, startSync, getSyncConfig, setSyncConfig, clearSyncConfig, restoreSyncConfig, syncState, testRepo } from './sync.js';
 
 const main = document.getElementById('main');
@@ -64,7 +65,7 @@ async function route() {
     else if (name === 'list') await renderList(q);
     else if (name === 'p') cleanup = await renderProblem(main, arg);
     else if (name === 'review') await renderReview(q);
-    else if (name === 'settings') await renderSettings();
+    else if (name === 'settings') { await renderSettings(); if (arg === 'human') main.querySelector('#human').scrollIntoView(); }
     else if (name === 'mind') await renderMind(main, arg, q);
     else if (name === 'kifu') cleanup = await renderKifu(main);
     else if (name === 'tasks') cleanup = await renderTasks(main, arg);
@@ -342,6 +343,8 @@ async function renderSettings() {
     <label class="btns" style="min-height:44px"><input type="checkbox" id="relaxed"${s.relaxedSimd !== false ? ' checked' : ''} style="width:22px;height:22px"> relaxed SIMD（速い命令）を使う</label>
     <p class="note">切り替えは、アプリを開き直したときから効きます。使えない端末では自動で従来の版になります。</p>
     <div class="btns"><button class="b small" id="warm">エンジンを準備する</button></div>
+    <h2 id="human">人間の推定選択率</h2>
+    ${await humanHTML()}
     <h2>分類のしきい値</h2>
     <div class="grid2">${fields.map(([k, l, mn, mx, st]) => `<div class="field"><label for="f_${k}">${esc(l)}</label><input type="number" id="f_${k}" data-k="${k}" min="${mn}" max="${mx}" step="${st}" value="${s.classify[k]}"></div>`).join('')}</div>
     <div class="btns"><button class="b small" id="resetCls">初期値に戻す</button><button class="b small" id="reAll">すべて解析し直す</button></div>
@@ -365,7 +368,7 @@ async function renderSettings() {
     ${inApp && !canUpdateApp ? '' : '<div class="btns"><button class="b small" id="chk">更新を確かめる</button></div>'}
     <p class="note" id="chkMsg" aria-live="polite"></p>
     <h2>このアプリについて</h2>
-    <p class="sub">思考エンジン: やねうら王（GPLv3）／評価関数: つようら王11micro（MIT、やねうら王プロジェクト）。詳しくは <a href="LICENSES.md">LICENSES.md</a>。</p>
+    <p class="sub">思考エンジン: やねうら王（GPLv3）／評価関数: つようら王11micro（MIT、やねうら王プロジェクト）／推定選択率: shogi-human-policy（nyoki-mtl、コードは MIT）。詳しくは <a href="LICENSES.md">LICENSES.md</a>。</p>
   </div>`;
   const $ = x => main.querySelector(x);
   const save = async () => { await saveSettings(s); toast('保存しました'); };
@@ -401,9 +404,39 @@ async function renderSettings() {
     const x = $('#autoAt'); if (x) x.textContent = await autoAtText();
   });
   bindSync();
+  bindHuman();
   $('#exp').addEventListener('click', () => exportData(false));
   $('#expImg').addEventListener('click', () => exportData(true));
   $('#imp').addEventListener('change', async e => { const f = e.target.files[0]; e.target.value = ''; if (f) await importData(f); });
+}
+
+// 推定選択率のモデルの欄（設定画面）
+async function humanHTML() {
+  const on = await hasModel();
+  const pick = label => `<label class="b small"><input type="file" id="huFile" accept=".safetensors,application/octet-stream" hidden>${label}</label>`;
+  return `<p class="sub">その強さの人がどの手を選びそうかを、R2000・2300・2600・2800 別に出します。答えの「候補手」の下と「自由に検討」で見られます。モデルは <a href="https://github.com/nyoki-mtl/shogi-human-policy" target="_blank" rel="noopener">shogi-human-policy</a>（nyoki-mtl）v0.1.1。計算はこの端末の中だけで行います。</p>
+    ${on ? '<p class="sub">モデル: <strong>取り込み済み</strong></p><div class="btns"><button class="b small danger" id="huDel">モデルを消す</button></div>'
+      : canFetchModel ? `<div class="btns"><button class="b small pri" id="huGet">モデルを取り込む（約59MB）</button>${pick('ファイルから取り込む')}</div>`
+        : `<p class="sub">1. <a href="${MODEL_URL}">モデルをダウンロード</a>（約59MB）　2. 下のボタンで、そのファイル（policy.safetensors）を選ぶ</p><div class="btns">${pick('ファイルから取り込む')}</div>`}
+    <p class="note" id="huMsg" aria-live="polite"></p>`;
+}
+
+// 推定選択率のモデルの欄のボタン
+function bindHuman() {
+  const $ = x => main.querySelector(x);
+  const say = t => { const m = $('#huMsg'); if (m) m.textContent = t; };
+  const run = async (btn, job) => {
+    if (btn) btn.disabled = true;
+    try { await job(); toast('モデルを取り込みました'); if ($('#huMsg')) renderSettings(); }
+    catch (e) { say('取り込めませんでした: ' + (e.message || e)); if (btn) btn.disabled = false; }
+  };
+  if ($('#huGet')) $('#huGet').addEventListener('click', e => run(e.target, () => { say('ダウンロードしています…'); return fetchModel(p => say(p < 100 ? `ダウンロードしています…（${p}%）` : '保存しています…')); }));
+  if ($('#huFile')) $('#huFile').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) run(null, () => { say('確かめて保存しています…'); return importModel(f); }); });
+  let arm = 0;
+  if ($('#huDel')) $('#huDel').addEventListener('click', async e => {
+    if (!arm || Date.now() - arm > 4000) { arm = Date.now(); e.target.textContent = 'もう一度押すと消します'; return; }
+    await removeModel(); toast('モデルを消しました'); renderSettings();
+  });
 }
 
 // 同期の欄（設定画面）

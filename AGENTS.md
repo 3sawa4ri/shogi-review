@@ -13,6 +13,7 @@
 5. 新しいライブラリ・ビルド手順・npm パッケージを足さない。外部サーバーへの通信を足さない。
    （例外: `js/sync.js` の同期だけが api.github.com と通信する。利用者が設定で鍵を入れたときだけ動く。2026-12-08 に利用者が選んだ）
    （例外: アプリ内の更新。Windows 版（`desktop-app/main.cjs`）と Android アプリ版（`js/native.js`・`UpdaterPlugin.java`）は、設定の「更新を確かめる」「更新する」を押したときだけ GitHub のリリース「windows-app」「android-app」に問い合わせ、新しい版を取ってくる。2026-12-12 に利用者が望んだ）
+   （例外: 人間の推定選択率のモデル。設定で「モデルを取り込む」を押したときだけ、Windows 版（`desktop-app/main.cjs`）と Android アプリ版（`UpdaterPlugin.java`）が github.com の nyoki-mtl/shogi-human-policy のリリースから取ってくる。2026-12-23 に利用者が望んだ）
    （例外: `android-app/`（Android アプリ版）と `desktop-app/`（Windows 版）の中だけは npm とビルド手順を使う。Web 版はビルドなしのまま）
 6. コメントと画面の文言は日本語。画面の文言は短く、利用者向けの言葉で（内部の用語や英語の略語を出さない）。
 7. `labtest/`（動作確認用の画像）はコミットしない。
@@ -37,6 +38,7 @@
 | js/recognize/img.js | 画像処理の部品（射影変換、色、連結成分など） |
 | js/store.js / js/srs.js / js/util.js | 端末内の保存（IndexedDB）、復習の間隔、小物 |
 | js/kifu.js / js/views/kifu.js | 棋譜（KIF / CSA）の読み込みと、棋譜から問題をつくる画面 |
+| js/human.js / js/human/ | 人間の推定選択率（モデルの取り込み、別スレッドでの計算、レーティング別の表） |
 | js/sync.js | 端末どうしの同期（GitHub の非公開リポジトリの JSON 1つと合わせる） |
 | js/tasks.js / js/notify.js / js/views/tasks.js | タスク管理（データと計算、通知、画面 #tasks） |
 | tools/check.mjs | 確認テスト |

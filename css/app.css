@@ -146,6 +146,10 @@ table.cands td,table.cands th{padding:8px 6px;border-bottom:1px solid var(--line
 table.cands th{font-weight:500;color:var(--sub);font-size:12px}
 table.cands td:first-child{white-space:nowrap;font-family:var(--mincho);font-weight:700}
 table.cands td.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+/* 推定選択率: 確率の大きさをマスの下の帯で示す */
+table.human th:not(:first-child){text-align:right}
+table.human td:first-child small{margin-left:6px;font:700 11px var(--sans);color:var(--acc)}
+table.human td.num{width:19%;background:linear-gradient(var(--acc),var(--acc)) 6px calc(100% - 2px)/calc((100% - 12px)*var(--f)) 3px no-repeat}
 table.cands td.pv{font-family:var(--mincho);font-size:13px;color:var(--sub)}
 .mode{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px;font-size:13px;color:var(--sub)}
 dl.meta{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;margin:0;font-size:15px}

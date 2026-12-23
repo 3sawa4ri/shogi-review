@@ -195,5 +195,27 @@ const md = mergeDocs({ tasks: [{ id: 't1', updatedAt: 1 }], taskDays: [{ id: '20
 ok('同期: タスクは新しいほう、進み具合の記録は両方、消したタスクは消える', m1.pct === 40 && m1.log.map(x => x.at).join() === '1,2,3'
   && md.tasks.map(t => t.id).join() === 't2' && md.taskDays[0].note === 'b');
 
+// 9. 人間の推定選択率（モデルがなくても確かめられる部分。数値の照合は tools/human-check.mjs）
+{
+  const { encode, guessPly } = await import('../js/human/net.js');
+  const { pickRows } = await import('../js/human.js');
+  const a = Position.fromSFEN(sfens[0]), b = a.play(a.findMove('7g7f'));
+  const x = encode([a], 1), y = encode([a, b], 2);
+  // 初期配置は先手から見ても後手から見ても同じ形なので、1手前の枠には初期局面の今の枠と同じものが入る
+  const frame = (e, f) => { const o = []; for (let t = 0; t < 95; t++) o.push(...e.raw.subarray(t * 387 + f * 48, t * 387 + f * 48 + 48)); return o.join(''); };
+  ok('推定選択率: 入力（後手番は盤を回す・履歴を入れる）', frame(x, 0) === frame(y, 1) && frame(x, 0) !== frame(y, 0) && x.cur.reduce((s, v) => s + v, 0) === 54);
+  ok('推定選択率: 同じ局面が出た回数', Math.abs(encode([a, b, a], 3).cur[28] - 1 / 3) < 1e-6 && x.cur[28] === 0);
+  ok('推定選択率: 手数の見積もり', guessPly(a) === 1 && guessPly(Position.fromSFEN(sfens[2])) > 30);
+  const mem = new WebAssembly.Memory({ initial: 4 }), f = new Float32Array(mem.buffer, 131072);
+  const { gemm } = (await WebAssembly.instantiate(fs.readFileSync(path.join(root, 'js/human/kernel.wasm')), { env: { memory: mem } })).instance.exports;
+  for (let i = 0; i < 100; i++) f[i] = (i * 7) % 11 - 5; // x: 2×7 を 0〜、w: 5×7 を 20〜、b: 5 を 60〜、y を 200〜
+  gemm(131072, 2, 7, 131072 + 80, 5, 131072 + 240, 131072 + 800);
+  let good = true;
+  for (let i = 0; i < 2; i++) for (let j = 0; j < 5; j++) { let s = f[60 + j]; for (let k = 0; k < 7; k++) s += f[i * 7 + k] * f[20 + j * 7 + k]; if (f[200 + i * 5 + j] !== s) good = false; }
+  ok('推定選択率: 行列計算（kernel.wasm）', good);
+  const rows = pickRows({ moves: ['a', 'b', 'c', 'd', 'e'], probs: [[.5, .3, .1, .06, .04], [.2, .4, .1, .25, .05]] }, ['e', 'z']);
+  ok('推定選択率: 表に出す手（どれかの上位3手とエンジンの候補手、強いほうの高い順）', rows.map(r => r.move).join('') === 'bdace');
+}
+
 console.log(fails ? `\n不合格: ${fails}項目。直してからもう一度実行してください。` : '\n合格: すべてOKです。');
 process.exit(fails ? 1 : 0);

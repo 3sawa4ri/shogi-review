@@ -113,6 +113,28 @@ function cleanErr(e) {
   return new Error(String(e && e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
 }
 
+// 推定選択率のモデルを、アプリの中から公式の配布元より取ってこられるか（Web 版は配布元の制限で取れない。古い殻でも false）
+export const canGetFile = !!(desktop && desktop.modelFetch)
+  || (inAndroid && (globalThis.Capacitor.PluginHeaders || []).some(h => h && h.name === 'Updater' && (h.methods || []).some(m => m.name === 'fetchModel')));
+
+// 推定選択率のモデルを取ってくる（Blob を返す。onProgress にダウンロードの % を渡す）
+export async function getModelFile(onProgress) {
+  if (desktop) return new Blob([await desktop.modelFetch(onProgress).catch(e => { throw cleanErr(e); })]);
+  const cap = globalThis.Capacitor;
+  const tick = setInterval(async () => {
+    try { const p = await cap.nativePromise('Updater', 'progress', {}); if (onProgress) onProgress(p.pct); } catch (e) { /* 進み具合は出せなくてもよい */ }
+  }, 500);
+  try {
+    const r = await cap.nativePromise('Updater', 'fetchModel', {});
+    const res = await fetch(cap.convertFileSrc(r.path));
+    if (!res.ok) throw new Error('取ってきたファイルを読めませんでした');
+    return await res.blob();
+  } catch (e) { throw cleanErr(e); } finally {
+    clearInterval(tick);
+    cap.nativePromise('Updater', 'clearModel', {}).catch(() => {});
+  }
+}
+
 // 同期先と鍵の控え（Android アプリ版だけ）。WebView の保存領域が消えても残る場所に置く。
 // Web 版・Windows 版・古い殻では何もしない
 const canKeep = () => inAndroid && (globalThis.Capacitor.PluginHeaders || []).some(h => h && h.name === 'Keep');

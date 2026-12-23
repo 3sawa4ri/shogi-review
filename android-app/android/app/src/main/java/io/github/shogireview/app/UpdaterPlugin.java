@@ -26,6 +26,9 @@ public class UpdaterPlugin extends Plugin {
 
     // 取ってきてよいのはこのリポジトリのリリースだけ
     private static final String ALLOWED = "https://github.com/3sawa4ri/shogi-review/releases/download/";
+    // 推定選択率のモデル（nyoki-mtl/shogi-human-policy v0.1.1、約59MB）。設定で「取り込む」を押したときだけ取ってくる
+    private static final String MODEL_URL = "https://github.com/nyoki-mtl/shogi-human-policy/releases/download/v0.1.1/policy.safetensors";
+    private static final long MODEL_SIZE = 58922020L;
     private volatile int pct = 0;
 
     // ダウンロードの進み具合（%）
@@ -70,6 +73,35 @@ public class UpdaterPlugin extends Plugin {
                 call.reject("ダウンロードできませんでした: " + e.getMessage(), e);
             }
         }).start();
+    }
+
+    // 推定選択率のモデルをアプリのキャッシュに取ってくる。画面側が読み込んで保存し、clearModel で消す
+    @PluginMethod
+    public void fetchModel(PluginCall call) {
+        pct = 0;
+        new Thread(() -> {
+            try {
+                File file = modelFile();
+                file.getParentFile().mkdirs();
+                download(MODEL_URL, MODEL_SIZE, file);
+                JSObject r = new JSObject();
+                r.put("path", file.getAbsolutePath());
+                call.resolve(r);
+            } catch (Exception e) {
+                call.reject("ダウンロードできませんでした: " + e.getMessage(), e);
+            }
+        }).start();
+    }
+
+    // 取ってきたモデルのファイルを消す
+    @PluginMethod
+    public void clearModel(PluginCall call) {
+        modelFile().delete();
+        call.resolve();
+    }
+
+    private File modelFile() {
+        return new File(new File(getContext().getCacheDir(), "model"), "policy.safetensors");
     }
 
     // url の中身を file に書く（GitHub は別の場所へ転送するので、転送先をたどる）

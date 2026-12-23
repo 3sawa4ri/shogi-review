@@ -205,7 +205,8 @@ ok('同期: タスクは新しいほう、進み具合の記録は両方、消�
   const frame = (e, f) => { const o = []; for (let t = 0; t < 95; t++) o.push(...e.raw.subarray(t * 387 + f * 48, t * 387 + f * 48 + 48)); return o.join(''); };
   ok('推定選択率: 入力（後手番は盤を回す・履歴を入れる）', frame(x, 0) === frame(y, 1) && frame(x, 0) !== frame(y, 0) && x.cur.reduce((s, v) => s + v, 0) === 54);
   ok('推定選択率: 同じ局面が出た回数', Math.abs(encode([a, b, a], 3).cur[28] - 1 / 3) < 1e-6 && x.cur[28] === 0);
-  ok('推定選択率: 手数の見積もり', guessPly(a) === 1 && guessPly(Position.fromSFEN(sfens[2])) > 30);
+  ok('推定選択率: 手数の見積もり', guessPly(a) === 1 && guessPly(b) <= 3
+    && guessPly(Position.fromSFEN('lnkS3R1/1s1g5/pppbpp1p1/9/3P2p1p/PP2K4/2N1P1PPP/2SG3S1/5+r1NL b GNbg2l3p 1')) >= 70); // 終盤の局面は深めに
   const mem = new WebAssembly.Memory({ initial: 4 }), f = new Float32Array(mem.buffer, 131072);
   const { gemm } = (await WebAssembly.instantiate(fs.readFileSync(path.join(root, 'js/human/kernel.wasm')), { env: { memory: mem } })).instance.exports;
   for (let i = 0; i < 100; i++) f[i] = (i * 7) % 11 - 5; // x: 2×7 を 0〜、w: 5×7 を 20〜、b: 5 を 60〜、y を 200〜

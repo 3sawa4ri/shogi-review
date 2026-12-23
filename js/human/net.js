@@ -13,7 +13,8 @@ const START = 'lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1';
 const sqIn = (i, side) => { const q = (fileOf(i) - 1) * 9 + rankOf(i) - 1; return side ? 80 - q : q; };
 
 // 手数が分からない局面のおおよその手数。初期配置から変わったマス・持ち駒・敵陣に入った駒・成駒の数で見積もる。
-// 係数は、将棋DB2の実戦31局と、このモデル自身に指させた90局（どちらも150手目まで）に合わせたもの。ずれは平均10手ほど
+// 係数は、将棋DB2の実戦31局と、このモデル自身に指させた90局（どちらも150手目まで）に合わせたもの。
+// 1980〜2020年代の実戦290局で確かめて、ずれは平均8.6手（290局に合わせ直しても変わらなかった）。110手目以降は平均20手ほど浅い
 export function guessPly(pos) {
   const st = Position.fromSFEN(START).board;
   let moved = 0, camp = 0, pro = 0, hand = 0;

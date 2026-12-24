@@ -163,6 +163,12 @@ ok('タスク: 始める日（前の日が終わっていれば、朝4時前で�
 ok('タスク: 並べ替えた順（終わったものは下、並べ替えていないものは作った順で後ろ）', T.sortTasks([{ id: 'a', createdAt: 5 }, { id: 'b', order: 1, createdAt: 1 }, { id: 'c', order: 0, createdAt: 2 }, { id: 'd', order: 2, doneAt: 1 }]).map(t => t.id).join() === 'c,b,a,d'
   && T.moveInOrder(['a', 'b', 'c'], 'c', -1).join() === 'a,c,b' && T.moveInOrder(['a', 'b'], 'a', -1).join() === 'a,b');
 ok('タスク: タグの区切り', T.parseTags('#将棋 終盤、終盤,読み ') .join() === '将棋,終盤,読み' && !T.parseTags('  ').length);
+const pj = { id: 'p', kind: 'project', title: 'P', createdAt: 1, subs: [{ id: 's1', title: 'A', doneAt: 5 }, { id: 's2', title: 'B', doneAt: 0 }, { id: 's3', title: 'C', deleted: true }, { id: 's4', title: 'D', doneAt: 0 }] };
+ok('サブタスク: 済み・全部・次の一歩（消したものは数えない）', T.subRatio(pj).done === 1 && T.subRatio(pj).total === 3 && T.subRatio(pj).pct === 33 && T.nextSub(pj).id === 's2' && T.liveSubs(pj).length === 3);
+const ms = T.mergeSubs([{ id: 'a', title: 'A2', updatedAt: 5 }, { id: 'b', updatedAt: 1 }], [{ id: 'b', title: 'B2', doneAt: 9, updatedAt: 6 }, { id: 'c', updatedAt: 2 }, { id: 'a', deleted: true, updatedAt: 3 }], true);
+ok('サブタスク: 同期は1件ずつ新しいほう、相手にだけあるものは後ろへ', ms.map(x => x.id).join() === 'a,b,c' && ms[0].title === 'A2' && ms[1].doneAt === 9);
+const pl2 = T.planNotifications({ day: { id: '2026-12-09', wakeAt: at(2026, 12, 9, 7), bedAt: at(2026, 12, 9, 23), checks: {} }, tasks: [pj], cfg: { on: true, remind: [], focus: 90 }, now: at(2026, 12, 9, 12) });
+ok('通知: 今日のタスクが済んでいれば、プロジェクトの次のサブタスクを「次のひとつ」に', pl2.filter(n => n.id >= 7200).every(n => n.body.includes('次のひとつ: B（P）')) && pl2.some(n => n.id >= 7200));
 ok('タスク: 区切りは日のキーでも渡せる', T.periodOf('today', '2026-12-09') === '2026-12-09' && T.periodOf('month', '2026-12-09') === '2026-12' && T.isCurrent({ kind: 'today', period: '2026-12-09' }, '2026-12-09'));
 ok('タスク: 時間の書き方', T.fmtDur(312 * 60000) === '5時間12分' && T.fmtDur(120 * 60000) === '2時間' && T.fmtDur(48 * 60000) === '48分');
 const now9 = at(2026, 12, 9, 12);
@@ -192,6 +198,8 @@ ok('通知: 切っているとき・始めていないとき・就寝を過ぎ�
 const { mergeTask } = await import('../js/sync.js');
 const m1 = mergeTask({ id: 'f', pct: 40, updatedAt: 5, log: [{ at: 1, pct: 10 }, { at: 3, pct: 40 }] }, { id: 'f', pct: 30, updatedAt: 4, log: [{ at: 1, pct: 10 }, { at: 2, pct: 30 }] });
 const md = mergeDocs({ tasks: [{ id: 't1', updatedAt: 1 }], taskDays: [{ id: '2026-12-09', note: 'a', updatedAt: 2 }], deleted: {} }, { tasks: [{ id: 't2', updatedAt: 1 }], taskDays: [{ id: '2026-12-09', note: 'b', updatedAt: 3 }], deleted: { t1: 9 } });
+const mt = mergeTask({ id: 'p', updatedAt: 5, subs: [{ id: 's1', title: 'x', updatedAt: 5 }] }, { id: 'p', updatedAt: 4, subs: [{ id: 's1', title: 'old', updatedAt: 1 }, { id: 's2', title: 'y', updatedAt: 4 }] });
+ok('同期: プロジェクトのサブタスクは両方の端末の分を合わせる', mt.subs.map(x => x.title).join() === 'x,y');
 ok('同期: タスクは新しいほう、進み具合の記録は両方、消したタスクは消える', m1.pct === 40 && m1.log.map(x => x.at).join() === '1,2,3'
   && md.tasks.map(t => t.id).join() === 't2' && md.taskDays[0].note === 'b');
 

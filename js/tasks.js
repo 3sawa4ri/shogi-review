@@ -1,6 +1,8 @@
 // タスク管理のデータと、画面や通信を使わない計算（日付の区切り・残り時間・通知の予定）
 // 端末内の kv に保存する（同期とバックアップにも入る）
-//   tasks     タスクの配列 {id, kind, title, tags:[タグ], order:並び順, period, doneAt, dropped, pct, log:[{at, pct}], endedAt, createdAt, updatedAt}
+//   tasks     タスクの配列 {id, kind, title, tags:[タグ], order:並び順, period, doneAt, dropped, pct, log:[{at, pct}], subs, link, endedAt, createdAt, updatedAt}
+//             subs: プロジェクトのサブタスク [{id, title, doneAt, deleted, createdAt, updatedAt}]（配列の順が並び順。消したものは deleted で残し、同期で消えたことを伝える）
+//             link: サブタスクから「今日へ」送った今日のタスクにだけ付く {pid: プロジェクトのid, sid: サブタスクのid}
 //             kind: today（今日）/ daily（毎日）/ month（今月）/ year（今年）/ project（続けるもの。進み具合を％で）
 //             period: today は 'YYYY-MM-DD'、month は 'YYYY-MM'、year は 'YYYY'（daily と project はなし）
 //   taskDays  1日の記録の配列 {id:'YYYY-MM-DD', wakeAt, bedAt, checks:{毎日のタスクのid: 日時}, note, updatedAt}
@@ -102,6 +104,32 @@ export function parseTags(text) {
   return [...new Set(String(text || '').split(/[\s,、，]+/).map(x => x.replace(/^#/, '').trim()).filter(Boolean))].slice(0, 10);
 }
 
+// ------------------------------------------------------------ サブタスク（プロジェクトの「やること」）
+
+// 消していないサブタスク
+export function liveSubs(t) { return ((t && t.subs) || []).filter(x => !x.deleted); }
+
+// サブタスクの済み・全部・％
+export function subRatio(t) {
+  const l = liveSubs(t), done = l.filter(x => x.doneAt).length;
+  return { done, total: l.length, pct: l.length ? Math.round((done / l.length) * 100) : 0 };
+}
+
+// 次にやるサブタスク（まだのものの先頭）
+export function nextSub(t) { return liveSubs(t).find(x => !x.doneAt) || null; }
+
+// 2つの端末のサブタスクを id ごとに合わせる（新しく直したほうを残し、並びは新しいほうの順に、相手にだけあるものを後ろへ）
+export function mergeSubs(a, b, aNewer = true) {
+  const [first, second] = aNewer ? [a || [], b || []] : [b || [], a || []];
+  const m = new Map();
+  for (const x of [...first, ...second]) {
+    const cur = m.get(x.id);
+    if (!cur || (x.updatedAt || 0) > (cur.updatedAt || 0)) m.set(x.id, x);
+  }
+  const order = [...first.map(x => x.id), ...second.map(x => x.id).filter(id => !first.some(y => y.id === id))];
+  return order.map(id => m.get(id));
+}
+
 // 今日まだ済んでいないもの（今日のタスクと、今日チェックしていない毎日のタスク）
 export function undoneToday(tasks, day, now = (day && day.id) || Date.now()) {
   const checks = (day && day.checks) || {};
@@ -151,6 +179,9 @@ export function planNotifications({ day, tasks, cfg, now = Date.now() }) {
   if (!cfg || !cfg.on || !day || !day.bedAt || day.bedAt <= now) return [];
   const out = [];
   const rest = undoneToday(tasks, day, day.id || now);
+  // 今日のタスクが済んでいたら、プロジェクトの次のサブタスクを「次のひとつ」にする
+  const proj = sortTasks(tasks.filter(t => t.kind === 'project' && !t.endedAt && !t.doneAt && nextSub(t)));
+  const nextStep = proj.length ? `${nextSub(proj[0]).title}（${proj[0].title}）` : '';
   const restBody = rest.length ? `残り: ${restLine(rest)}` : '今日のタスクはすべて済みました。仕上げと回復の時間に。';
   const remind = [...new Set(cfg.remind || [])].sort((a, b) => b - a);
   remind.forEach((min, i) => {
@@ -165,7 +196,8 @@ export function planNotifications({ day, tasks, cfg, now = Date.now() }) {
     for (let i = 1, at = (day.wakeAt || now) + step; at < day.bedAt - 15 * 60000 && i <= 60; i++, at += step) {
       if (at <= now + 30000 || near(at)) continue;
       const [title, body] = FOCUS_MSGS[(base + i) % FOCUS_MSGS.length];
-      out.push({ id: 7200 + i, at, title, body: rest.length ? `${body}\n次のひとつ: ${rest[0].title}` : body });
+      const next = rest.length ? rest[0].title : nextStep;
+      out.push({ id: 7200 + i, at, title, body: next ? `${body}\n次のひとつ: ${next}` : body });
     }
   }
   return out.sort((a, b) => a.at - b.at);
@@ -214,6 +246,53 @@ export async function reorderTasks(ids) {
   const list = await loadTasks(), now = Date.now();
   ids.forEach((id, i) => { const t = list.find(x => x.id === id); if (t && t.order !== i) { t.order = i; t.updatedAt = now; } });
   await saveTasks(list);
+}
+
+// サブタスクの並びを変えて保存する（fn は配列を受け取って新しい配列を返す）
+async function editSubs(pid, fn) {
+  const list = await loadTasks(), t = list.find(x => x.id === pid);
+  if (!t) return null;
+  t.subs = fn([...(t.subs || [])]);
+  t.updatedAt = Date.now();
+  await saveTasks(list);
+  return t;
+}
+
+// サブタスクを足す（後ろに）
+export async function addSub(pid, title) {
+  const now = Date.now();
+  return editSubs(pid, subs => [...subs, { id: newId('s'), title, doneAt: 0, createdAt: now, updatedAt: now }]);
+}
+
+// サブタスクの一部を変える
+export async function updateSub(pid, sid, fields) {
+  return editSubs(pid, subs => subs.map(x => (x.id === sid ? { ...x, ...fields, updatedAt: Date.now() } : x)));
+}
+
+// サブタスクを消す（印を残して、ほかの端末にも消えたことを伝える）
+export async function removeSub(pid, sid) {
+  return editSubs(pid, subs => subs.map(x => (x.id === sid ? { id: x.id, title: x.title, deleted: true, updatedAt: Date.now() } : x)));
+}
+
+// サブタスクを1つ上（dir=-1）か下（dir=1）へ。消したものは飛ばして、見えている並びで動かす
+export async function moveSub(pid, sid, dir) {
+  return editSubs(pid, subs => {
+    const live = subs.filter(x => !x.deleted).map(x => x.id);
+    const ids = moveInOrder(live, sid, dir), byId = new Map(subs.map(x => [x.id, x]));
+    return [...ids.map(id => byId.get(id)), ...subs.filter(x => x.deleted)];
+  });
+}
+
+// サブタスクを今日のタスクにする（今日のタスクを済ませると、サブタスクも済みになる）
+export async function subToToday(pid, sid, key = dayKey()) {
+  const tasks = await loadTasks(), t = tasks.find(x => x.id === pid), sub = t && liveSubs(t).find(x => x.id === sid);
+  if (!sub) return null;
+  const dup = tasks.find(x => x.kind === 'today' && x.link && x.link.sid === sid && x.period === periodOf('today', key) && !x.dropped);
+  if (dup) return dup;
+  const now = Date.now();
+  const n = { id: newId('t'), kind: 'today', title: sub.title, tags: [], period: periodOf('today', key), doneAt: 0, dropped: false, pct: 0, log: [], link: { pid, sid }, endedAt: 0, createdAt: now, updatedAt: now };
+  await saveTasks([...tasks, n]);
+  return n;
 }
 
 // タスクを消す（ほかの端末にも伝わるよう記録する）

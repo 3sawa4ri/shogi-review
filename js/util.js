@@ -10,13 +10,20 @@ export function catBadge(c) {
 }
 
 let toastTimer = null;
-export function toast(text) {
+// 画面の下に短く知らせる。action = {label, fn} を渡すと、押せるボタンを添えて長めに出す（「元に戻す」など）
+export function toast(text, action) {
   let el = document.querySelector('.toast');
   if (!el) { el = document.createElement('div'); el.className = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
   el.textContent = text;
+  if (action) {
+    const b = document.createElement('button');
+    b.className = 'b small'; b.textContent = action.label;
+    b.addEventListener('click', () => { clearTimeout(toastTimer); el.remove(); action.fn(); });
+    el.append(' ', b);
+  }
   el.style.opacity = '1';
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 300); }, 2600);
+  toastTimer = setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 300); }, action ? 6000 : 2600);
 }
 
 export async function copyText(text, done = 'コピーしました') {

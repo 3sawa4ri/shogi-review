@@ -52,6 +52,15 @@ export function mergeTask(a, b) {
   return out;
 }
 
+// 同じ日の2つの記録をまとめる（中身は新しいほう、集中の記録は両方を合わせる）
+export function mergeDay(a, b) {
+  const base = newer(a, b);
+  if (!(a.focus || []).length && !(b.focus || []).length) return base;
+  const seen = new Map();
+  for (const x of [...(a.focus || []), ...(b.focus || [])]) seen.set(x.at, x);
+  return { ...base, focus: [...seen.values()].sort((x, y) => x.at - y.at) };
+}
+
 // 2つの同期データを1つにまとめる
 export function mergeDocs(a, b) {
   const deleted = { ...(a.deleted || {}) };
@@ -61,7 +70,7 @@ export function mergeDocs(a, b) {
     positions: mergeList(a.positions, b.positions, deleted, mergePosition),
     quotes: mergeList(a.quotes, b.quotes, deleted, newer),
     tasks: mergeList(a.tasks, b.tasks, deleted, mergeTask),
-    taskDays: mergeList(a.taskDays, b.taskDays, {}, newer),
+    taskDays: mergeList(a.taskDays, b.taskDays, {}, mergeDay),
     deleted,
   };
 }

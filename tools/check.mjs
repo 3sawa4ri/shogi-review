@@ -167,8 +167,8 @@ const pj = { id: 'p', kind: 'project', title: 'P', createdAt: 1, subs: [{ id: 's
 ok('サブタスク: 済み・全部・次の一歩（消したものは数えない）', T.subRatio(pj).done === 1 && T.subRatio(pj).total === 3 && T.subRatio(pj).pct === 33 && T.nextSub(pj).id === 's2' && T.liveSubs(pj).length === 3);
 const ms = T.mergeSubs([{ id: 'a', title: 'A2', updatedAt: 5 }, { id: 'b', updatedAt: 1 }], [{ id: 'b', title: 'B2', doneAt: 9, updatedAt: 6 }, { id: 'c', updatedAt: 2 }, { id: 'a', deleted: true, updatedAt: 3 }], true);
 ok('サブタスク: 同期は1件ずつ新しいほう、相手にだけあるものは後ろへ', ms.map(x => x.id).join() === 'a,b,c' && ms[0].title === 'A2' && ms[1].doneAt === 9);
-const pl2 = T.planNotifications({ day: { id: '2026-12-09', wakeAt: at(2026, 12, 9, 7), bedAt: at(2026, 12, 9, 23), checks: {} }, tasks: [pj], cfg: { on: true, remind: [], focus: 90 }, now: at(2026, 12, 9, 12) });
-ok('通知: 今日のタスクが済んでいれば、プロジェクトの次のサブタスクを「次のひとつ」に', pl2.filter(n => n.id >= 7200).every(n => n.body.includes('次のひとつ: B（P）')) && pl2.some(n => n.id >= 7200));
+const pl2 = T.planNotifications({ day: { id: '2026-12-09', wakeAt: at(2026, 12, 9, 7), bedAt: at(2026, 12, 9, 23), checks: {} }, tasks: [pj], cfg: { on: true, remind: [], check: true }, now: at(2026, 12, 9, 12) });
+ok('通知: 今日のタスクが済んでいれば、プロジェクトの次のサブタスクを「次のひとつ」に（休ませているものは除く）', pl2.length === 1 && pl2[0].body.includes('次のひとつ: B（P）') && pl2[0].ref === 's:p:s2' && T.nextUp([{ ...pj, paused: true }], null) === null);
 ok('タスク: 区切りは日のキーでも渡せる', T.periodOf('today', '2026-12-09') === '2026-12-09' && T.periodOf('month', '2026-12-09') === '2026-12' && T.isCurrent({ kind: 'today', period: '2026-12-09' }, '2026-12-09'));
 ok('タスク: 時間の書き方', T.fmtDur(312 * 60000) === '5時間12分' && T.fmtDur(120 * 60000) === '2時間' && T.fmtDur(48 * 60000) === '48分');
 const now9 = at(2026, 12, 9, 12);
@@ -182,23 +182,31 @@ const tk = [
 ];
 ok('タスク: やり残しは前の区切りの終わっていないもの', T.leftovers(tk, now9).map(t => t.id).join() === 'b,e');
 ok('タスク: 今日まだのもの', T.undoneToday(tk, { checks: {} }, now9).map(t => t.id).join() === 'a,d' && T.undoneToday(tk, { checks: { d: 1 } }, now9).map(t => t.id).join() === 'a');
-ok('タスク: プロジェクトの過去の％', T.pctAt(tk[5], at(2026, 12, 5, 0)) === 10 && T.pctAt(tk[5], at(2026, 11, 1, 0)) === 0);
-const dys = [{ id: '2026-12-08', checks: { d: 1 } }, { id: '2026-12-07', checks: { d: 1 } }, { id: '2026-12-05', checks: { d: 1 } }];
-ok('タスク: 毎日のタスクの連続日数', T.streak(tk[3], dys, now9) === 2 && T.streak(tk[3], [...dys, { id: '2026-12-09', checks: { d: 1 } }], now9) === 3);
-const day = { id: '2026-12-09', wakeAt: at(2026, 12, 9, 7), bedAt: at(2026, 12, 9, 23), checks: {} };
-const plan = T.planNotifications({ day, tasks: tk, cfg: { on: true, remind: [120, 60], focus: 90 }, now: now9 });
-ok('通知: 残り時間・就寝・集中の区切り', plan.some(n => n.title === '就寝まで あと2時間' && n.at === at(2026, 12, 9, 21) && n.body.includes('A'))
-  && plan.some(n => n.id === 7199 && n.at === day.bedAt)
-  && plan.filter(n => n.id >= 7200).every(n => n.at > now9 && n.at < day.bedAt - 15 * 60000 && n.body.includes('次のひとつ: A'))
-  && plan.filter(n => n.id >= 7200).length === 6 && !plan.some(n => n.id >= 7200 && n.at === at(2026, 12, 9, 22))
-  && new Set(plan.map(n => n.id)).size === plan.length);
+const nightLog = { log: [{ at: at(2026, 12, 9, 12), pct: 10 }, { at: at(2026, 12, 10, 6), pct: 40 }] };
+ok('タスク: プロジェクトの過去の％（泊まり勤務の翌朝6時の分は、始めた日に入る）', T.pctByDay(tk[5], '2026-12-05', []) === 10 && T.pctByDay(tk[5], '2026-11-01', []) === 0 && T.pctByDay(nightLog, '2026-12-09', night) === 40 && T.pctByDay(nightLog, '2026-12-09', []) === 10);
+const rt = { id: 'd', kind: 'daily', createdAt: at(2026, 12, 5, 9), skipWork: true };
+ok('タスク: 毎日のタスクは「何日中何日」（まだの今日・休みの勤務日・作る前の日は数えない）', (() => { const r = T.dailyRate(rt, [{ id: '2026-12-05', checks: { d: 1 } }, { id: '2026-12-06', checks: {}, work: true }, { id: '2026-12-07', checks: { d: 1 } }], '2026-12-09'); return r.done === 2 && r.total === 3; })()
+  && !T.undoneToday([rt], { id: '2026-12-09', work: true }).length && T.undoneToday([rt], { id: '2026-12-09' }).length === 1);
+ok('タスク: 名前の先頭の「30分 」は見積もり', T.parseEst('30分 棋譜並べ').est === 30 && T.parseEst('30分 棋譜並べ').title === '棋譜並べ' && T.parseEst('１５分　読む').est === 15 && T.parseEst('30分切れ負けを指す').est === 0);
+ok('タスク: 見積もりの合計・これから・締切が近いもの', (() => { const l = [{ id: 'a', kind: 'today', period: '2026-12-09', est: 30 }, { id: 'b', kind: 'today', period: '2026-12-09' }, { id: 'c', kind: 'today', period: '2026-12-15', due: '2026-12-10' }, { id: 'e', kind: 'month', period: '2026-12', due: '2026-12-20' }]; const p = T.planLoad(l, { id: '2026-12-09' }); return p.min === 30 && p.none === 1 && T.upcoming(l, '2026-12-09').map(x => x.id).join() === 'c' && T.dueSoon(l, '2026-12-09').map(x => x.id).join() === 'c' && !T.leftovers(l, '2026-12-09').length; })());
+ok('タスク: 7日動いていないプロジェクトと、週の見直しの時期', T.isStale(tk[5], at(2026, 12, 15, 9)) && !T.isStale(tk[5], now9) && !T.isStale({ ...tk[5], paused: true }, at(2026, 12, 15, 9)) && T.weekDue(tk, [], now9) && !T.weekDue(tk, [{ id: 'x', weekReviewAt: at(2026, 12, 5, 9) }], now9) && !T.weekDue([], [], now9));
+ok('タスク: ゆうべの問い（答えたら出さない・古いものは出さない）', T.openQuestion([{ id: '2026-12-08', question: 'Q' }], '2026-12-09').id === '2026-12-08' && !T.openQuestion([{ id: '2026-12-08', question: 'Q', answeredAt: 1 }], '2026-12-09') && !T.openQuestion([{ id: '2026-12-01', question: 'Q' }], '2026-12-09'));
+const day = { id: '2026-12-09', wakeAt: at(2026, 12, 9, 7), bedAt: at(2026, 12, 9, 23, 30), checks: {} };
+const plan = T.planNotifications({ day, tasks: tk, cfg: T.normalizeCfg({ on: true, remind: [120, 60, 30], focus: 90 }), now: day.wakeAt });
+ok('通知: 初期設定は朝・夕・就寝前の3件で、次のひとつを押せる', plan.map(n => n.id).join() === '7190,7191,7100' && plan.every(n => n.ref === 't:a') && plan[2].title === '就寝まで あと1時間' && plan[2].body.includes('A'));
+const fo = { ref: 't:a', title: 'A', startAt: at(2026, 12, 9, 17, 45), min: 90 };
+const plan3 = T.planNotifications({ day, tasks: tk, cfg: { on: true, remind: [0], check: true }, now: at(2026, 12, 9, 17, 46), focus: fo, snoozes: [{ at: at(2026, 12, 9, 20), ref: 't:a', title: 'A' }, { at: at(2026, 12, 9, 20), ref: 't:c', title: 'C' }] });
+ok('通知: 集中の終わり・30分あとで（済んだものは除く）・就寝の時刻。集中している間は声をかけない', plan3.map(n => n.id).join() === '7260,7250,7199');
+ok('通知: 前の設定の引き継ぎ（選び直した人の選び方は残す）', T.normalizeCfg({ on: true, remind: [30, 180], focus: 0 }).remind.join() === '180,30,0' && T.normalizeCfg(null).remind.join() === '60' && T.normalizeCfg({ v: 2, remind: [] }).remind.length === 0);
 ok('通知: 切っているとき・始めていないとき・就寝を過ぎたら出さない', !T.planNotifications({ day, tasks: tk, cfg: { on: false }, now: now9 }).length
   && !T.planNotifications({ day: { id: 'x', checks: {} }, tasks: tk, cfg: { on: true }, now: now9 }).length
-  && !T.planNotifications({ day, tasks: tk, cfg: { on: true, remind: [60], focus: 25 }, now: day.bedAt + 1 }).length);
+  && !T.planNotifications({ day, tasks: tk, cfg: { on: true, remind: [60], check: true }, now: day.bedAt + 1 }).length);
 const { mergeTask } = await import('../js/sync.js');
 const m1 = mergeTask({ id: 'f', pct: 40, updatedAt: 5, log: [{ at: 1, pct: 10 }, { at: 3, pct: 40 }] }, { id: 'f', pct: 30, updatedAt: 4, log: [{ at: 1, pct: 10 }, { at: 2, pct: 30 }] });
 const md = mergeDocs({ tasks: [{ id: 't1', updatedAt: 1 }], taskDays: [{ id: '2026-12-09', note: 'a', updatedAt: 2 }], deleted: {} }, { tasks: [{ id: 't2', updatedAt: 1 }], taskDays: [{ id: '2026-12-09', note: 'b', updatedAt: 3 }], deleted: { t1: 9 } });
 const mt = mergeTask({ id: 'p', updatedAt: 5, subs: [{ id: 's1', title: 'x', updatedAt: 5 }] }, { id: 'p', updatedAt: 4, subs: [{ id: 's1', title: 'old', updatedAt: 1 }, { id: 's2', title: 'y', updatedAt: 4 }] });
+const mdy = mergeDocs({ taskDays: [{ id: 'd', updatedAt: 1, focus: [{ at: 1, min: 25 }] }] }, { taskDays: [{ id: 'd', updatedAt: 2, note: 'n', focus: [{ at: 5, min: 50 }] }] }).taskDays[0];
+ok('同期: 同じ日の集中の記録は両方の端末の分を合わせる', mdy.note === 'n' && mdy.focus.map(x => x.min).join() === '25,50');
 ok('同期: プロジェクトのサブタスクは両方の端末の分を合わせる', mt.subs.map(x => x.title).join() === 'x,y');
 ok('同期: タスクは新しいほう、進み具合の記録は両方、消したタスクは消える', m1.pct === 40 && m1.log.map(x => x.at).join() === '1,2,3'
   && md.tasks.map(t => t.id).join() === 't2' && md.taskDays[0].note === 'b');

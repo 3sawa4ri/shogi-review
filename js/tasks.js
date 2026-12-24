@@ -3,18 +3,30 @@
 //   tasks     タスクの配列 {id, kind, title, tags:[タグ], order:並び順, period, doneAt, dropped, pct, log:[{at, pct}], subs, link, endedAt, createdAt, updatedAt}
 //             subs: プロジェクトのサブタスク [{id, title, doneAt, deleted, createdAt, updatedAt}]（配列の順が並び順。消したものは deleted で残し、同期で消えたことを伝える）
 //             link: サブタスクから「今日へ」送った今日のタスクにだけ付く {pid: プロジェクトのid, sid: サブタスクのid}
+//             est: 見積もりの分 / due: 締切 'YYYY-MM-DD' / cue: きっかけ（いつ・どこで） / carries: 「今日へ」などで繰り越した回数（どれも任意）
+//             skipWork: 毎日のタスクを勤務の日は休む / paused: 休ませているプロジェクト / reviewedAt: 週の見直しで「続ける」を選んだ日時
 //             kind: today（今日）/ daily（毎日）/ month（今月）/ year（今年）/ project（続けるもの。進み具合を％で）
-//             period: today は 'YYYY-MM-DD'、month は 'YYYY-MM'、year は 'YYYY'（daily と project はなし）
+//             period: today は 'YYYY-MM-DD'（先の日付なら「やる日」を決めたもので、その日になると今日に出る）、month は 'YYYY-MM'、year は 'YYYY'（daily と project はなし）
 //   taskDays  1日の記録の配列 {id:'YYYY-MM-DD', wakeAt, bedAt, checks:{毎日のタスクのid: 日時}, note, updatedAt}
-//   taskNotify 通知の設定（この端末だけ。同期しない） {on, remind:[就寝の何分前], focus:区切りの分, bed:'HH:MM'}
+//             work: 勤務の日 / question・answer・answeredAt: 夜に書いた問いと、翌朝の答え / weekReviewAt: 週の見直しをした日時
+//             focus: 集中した記録 [{at: 始めた日時, min: 分, ref, title}]
+//   taskFocus いま集中しているもの（この端末だけ） {ref, title, startAt, min} または null
+//   taskSnooze 「30分あとで」にした通知（この端末だけ） [{at, ref, title}]
+//   ref は、タスクなら 't:タスクのid'、サブタスクなら 's:プロジェクトのid:サブタスクのid'
+//   taskNotify 通知の設定（この端末だけ。同期しない） {on, v:2, remind:[就寝の何分前。0は就寝の時刻], check:朝と夕の声かけ, focus:集中する長さの分, bed:'HH:MM'}
 import { store, newId, emit, markDeleted } from './store.js';
 
 export const KINDS = { today: '今日', daily: '毎日', month: '今月', year: '今年', project: 'プロジェクト' };
 // 1日の区切り（夜ふかししても、この時刻までは前の日として扱う）
 export const DAY_START_HOUR = 4;
-export const NOTIFY_DEFAULT = { on: false, remind: [120, 60, 30], focus: 90, bed: '23:30' };
-export const REMIND_CHOICES = [180, 120, 60, 30, 15];
-export const FOCUS_CHOICES = [0, 25, 50, 90];
+export const NOTIFY_DEFAULT = { on: false, v: 2, remind: [60], check: true, focus: 50, bed: '23:30' };
+export const REMIND_CHOICES = [180, 120, 60, 30, 15, 0];
+export const FOCUS_CHOICES = [25, 50, 90];
+export const EST_CHOICES = [0, 15, 30, 45, 60, 90, 120, 180, 240];
+// これだけ繰り越したら、割る・日を決める・やめるを選んでもらう
+export const CARRY_LIMIT = 3;
+// これだけ動いていないプロジェクトは、週の見直しに出す
+export const STALE_DAYS = 7;
 
 const pad = n => String(n).padStart(2, '0');
 const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -130,27 +142,111 @@ export function mergeSubs(a, b, aNewer = true) {
   return order.map(id => m.get(id));
 }
 
+// 'YYYY-MM-DD' の n 日あと（n は負でもよい）
+export function addDays(key, n) {
+  const [y, m, d] = key.split('-').map(Number);
+  return ymd(new Date(y, m - 1, d + n));
+}
+
+// a から b までの日数
+export function daysBetween(a, b) { return Math.round((dayStart(b) - dayStart(a)) / 86400000); }
+
+// 名前の先頭の「30分 」を見積もりとして読む {title, est}
+export function parseEst(text) {
+  const s = String(text || '').trim(), m = s.match(/^([0-9０-９]{1,3})分[\s　]+(\S.*)$/);
+  if (!m) return { title: s, est: 0 };
+  const est = Number(m[1].replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0)));
+  return { title: m[2], est };
+}
+
+// その日に休みになっている毎日のタスクか（勤務の日は休むもの）
+export function restsOn(t, day) { return !!(t.kind === 'daily' && t.skipWork && day && day.work); }
+
+// 今日の見積もりの合計（まだのものだけ）{min: 分, none: 見積もりのない件数}
+export function planLoad(tasks, day) {
+  const l = undoneToday(tasks, day);
+  return { min: l.reduce((n, t) => n + (t.est || 0), 0), none: l.filter(t => !t.est).length };
+}
+
+// やる日を決めた、これからのタスク（日の近い順）
+export function upcoming(tasks, key) {
+  return sortTasks(tasks.filter(t => t.kind === 'today' && t.period > key && !t.doneAt && !t.dropped)).sort((a, b) => (a.period < b.period ? -1 : a.period > b.period ? 1 : 0));
+}
+
+// 締切が3日以内か過ぎていて、今日のタスクに出ていないもの
+export function dueSoon(tasks, key) {
+  return tasks.filter(t => t.due && !t.doneAt && !t.dropped && !t.endedAt && t.due <= addDays(key, 3) && !(t.kind === 'today' && t.period <= key))
+    .sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : 0));
+}
+
+// 毎日のタスクの、直近 n 日のうちできた日 {done, total}（作る前の日・休みの日・まだ終わっていない今日は数えない）
+export function dailyRate(t, days, key, n = 14) {
+  const byId = new Map(days.map(d => [d.id, d])), from = t.createdAt ? currentDayKey(days, t.createdAt) : '';
+  let done = 0, total = 0;
+  for (let i = 0, k = key; i < n && k >= from; i++, k = prevDay(k)) {
+    const d = byId.get(k), on = !!(d && d.checks && d.checks[t.id]);
+    if (!on && (k === key || restsOn(t, d))) continue;
+    total++; if (on) done++;
+  }
+  return { done, total };
+}
+
+// プロジェクトが最後に動いた日時（％・サブタスク・見直し・作った日のうち、いちばん新しいもの）
+export function lastMoved(t) {
+  return Math.max(t.createdAt || 0, t.reviewedAt || 0, ...(t.log || []).map(x => x.at), ...liveSubs(t).map(x => x.doneAt || 0));
+}
+
+// 7日以上動いていないプロジェクトか（休ませているもの・終えたものは除く）
+export function isStale(t, now = Date.now()) {
+  return t.kind === 'project' && !t.endedAt && !t.paused && !((t.pct || 0) >= 100) && now - lastMoved(t) >= STALE_DAYS * 86400000;
+}
+
+// 週の見直しをすすめる時期か（プロジェクトがあり、前の見直しか使い始めから7日たった）
+export function weekDue(tasks, days, now = Date.now()) {
+  const pj = tasks.filter(t => t.kind === 'project' && !t.endedAt);
+  if (!pj.length) return false;
+  const last = Math.max(0, ...days.map(d => d.weekReviewAt || 0)) || Math.min(...pj.map(t => t.createdAt || now));
+  return now - last >= STALE_DAYS * 86400000;
+}
+
+// 今朝はじめに向き合う問い（直近3日のうち、いちばん新しい記録に書かれた、まだ答えていないもの）
+export function openQuestion(days, key) {
+  const l = days.filter(d => d.id < key && d.id >= addDays(key, -3) && d.question).sort((a, b) => (a.id < b.id ? 1 : -1));
+  return l.length && !l[0].answeredAt ? l[0] : null;
+}
+
+// 次のひとつ（今日のまだのもの、なければプロジェクトの次のサブタスク）{ref, title, est, from}
+export function nextUp(tasks, day) {
+  const t = undoneToday(tasks, day)[0];
+  if (t) return { ref: `t:${t.id}`, title: t.title, est: t.est || 0, from: '' };
+  const p = sortTasks(tasks.filter(x => x.kind === 'project' && !x.endedAt && !x.doneAt && !x.paused && nextSub(x)))[0];
+  if (!p) return null;
+  const s = nextSub(p);
+  return { ref: `s:${p.id}:${s.id}`, title: s.title, est: s.est || 0, from: p.title };
+}
+
+// ref が指すもの {title, est, done}（消えていれば null）
+export function findRef(tasks, day, ref) {
+  const [k, id, sid] = String(ref || '').split(':'), t = tasks.find(x => x.id === id);
+  if (!t) return null;
+  if (k === 's') { const s = liveSubs(t).find(x => x.id === sid); return s ? { title: s.title, est: s.est || 0, done: !!s.doneAt } : null; }
+  return { title: t.title, est: t.est || 0, done: t.kind === 'daily' ? !!(day && day.checks && day.checks[t.id]) : !!t.doneAt || !!t.dropped };
+}
+
 // 今日まだ済んでいないもの（今日のタスクと、今日チェックしていない毎日のタスク）
 export function undoneToday(tasks, day, now = (day && day.id) || Date.now()) {
   const checks = (day && day.checks) || {};
-  return sortTasks(tasks.filter(t => isCurrent(t, now) && ((t.kind === 'today' && !t.doneAt && !t.dropped) || (t.kind === 'daily' && !checks[t.id]))));
+  return sortTasks(tasks.filter(t => isCurrent(t, now) && ((t.kind === 'today' && !t.doneAt && !t.dropped) || (t.kind === 'daily' && !checks[t.id] && !restsOn(t, day)))));
 }
 
-// プロジェクトの、ある時刻より前の最後の％
-export function pctAt(t, at) {
+// プロジェクトの、ある「1日」の終わりまでの最後の％（泊まり勤務で朝4時を越えた分も、その日に数える）
+export function pctByDay(t, key, days) {
   let v = 0;
-  for (const x of t.log || []) if (x.at <= at) v = x.pct;
+  for (const x of t.log || []) if (currentDayKey(days, x.at) <= key) v = x.pct;
   return v;
 }
 
-// 毎日のタスクが続いている日数（今日まだなら昨日から数える）
-export function streak(t, days, now = Date.now()) {
-  const done = new Set(days.filter(d => d.checks && d.checks[t.id]).map(d => d.id));
-  let n = 0, k = keyOf(now);
-  if (!done.has(k)) k = prevDay(k);
-  while (done.has(k)) { n++; k = prevDay(k); }
-  return n;
-}
+// 前の日
 export function prevDay(key) { return dayKey(dayStart(key) - 12 * 3600000); }
 
 // ------------------------------------------------------------ 通知の予定
@@ -174,33 +270,49 @@ function restLine(rest) {
   return rest.length > 2 ? `${names} ほか${rest.length - 2}件` : names;
 }
 
-// その日の通知の予定を作る [{id, at, title, body}]（id は 7100 台が残り時間、7200 台が集中の区切り）
-export function planNotifications({ day, tasks, cfg, now = Date.now() }) {
-  if (!cfg || !cfg.on || !day || !day.bedAt || day.bedAt <= now) return [];
+// 通知の予定を作る [{id, at, title, body, ref}]。ref があるものには「済み」「30分あとで」を付ける
+// id: 7100台＝就寝の前（7199は就寝の時刻）、7190＝朝、7191＝夕、7250台＝「30分あとで」、7260＝集中の終わり
+export function planNotifications({ day, tasks, cfg, now = Date.now(), focus = null, snoozes = [] }) {
+  if (!cfg || !cfg.on) return [];
   const out = [];
+  const end = focus ? focus.startAt + focus.min * 60000 : 0;
+  const next = nextUp(tasks, day), nextLine = next ? `次のひとつ: ${next.title}${next.from ? `（${next.from}）` : ''}` : '';
+  const ref = next ? next.ref : '';
+  if (end > now) out.push({ id: 7260, at: end, title: `${focus.min}分の区切りです`, body: `${focus.title}\n数分だけ立って体を動かし、深く息をしてから戻りましょう。`, ref: focus.ref });
+  snoozes.filter(x => { const f = findRef(tasks, day, x.ref); return x.at > now && f && !f.done; }).slice(0, 8).forEach((x, i) => {
+    out.push({ id: 7250 + i, at: x.at, title: '30分たちました', body: `次のひとつ: ${x.title}`, ref: x.ref });
+  });
+  if (!day || !day.bedAt || day.bedAt <= now) return out.sort((a, b) => a.at - b.at);
   const rest = undoneToday(tasks, day, day.id || now);
-  // 今日のタスクが済んでいたら、プロジェクトの次のサブタスクを「次のひとつ」にする
-  const proj = sortTasks(tasks.filter(t => t.kind === 'project' && !t.endedAt && !t.doneAt && nextSub(t)));
-  const nextStep = proj.length ? `${nextSub(proj[0]).title}（${proj[0].title}）` : '';
   const restBody = rest.length ? `残り: ${restLine(rest)}` : '今日のタスクはすべて済みました。仕上げと回復の時間に。';
-  const remind = [...new Set(cfg.remind || [])].sort((a, b) => b - a);
+  const remind = [...new Set(cfg.remind || [])].sort((a, b) => b - a), before = [];
   remind.forEach((min, i) => {
     const at = day.bedAt - min * 60000;
-    if (at > now + 30000) out.push({ id: 7100 + i, at, title: `就寝まで あと${fmtDur(min * 60000)}`, body: restBody });
+    if (min) before.push(at);
+    if (!min) out.push({ id: 7199, at, title: '今日はここまで', body: '今日のひとことを残して、明日の自分へ渡しましょう。', ref: '' });
+    else if (at > now + 30000) out.push({ id: 7100 + i, at, title: `就寝まで あと${fmtDur(min * 60000)}`, body: restBody, ref: rest.length ? ref : '' });
   });
-  out.push({ id: 7199, at: day.bedAt, title: '今日はここまで', body: '今日のひとことを残して、明日の自分へ渡しましょう。' });
-  const step = (cfg.focus || 0) * 60000;
-  if (step > 0) {
-    const near = at => out.some(x => Math.abs(x.at - at) < 10 * 60000);
-    const base = Number(String(day.id || '').replace(/\D/g, '')) || 0;
-    for (let i = 1, at = (day.wakeAt || now) + step; at < day.bedAt - 15 * 60000 && i <= 60; i++, at += step) {
-      if (at <= now + 30000 || near(at)) continue;
-      const [title, body] = FOCUS_MSGS[(base + i) % FOCUS_MSGS.length];
-      const next = rest.length ? rest[0].title : nextStep;
-      out.push({ id: 7200 + i, at, title, body: next ? `${body}\n次のひとつ: ${next}` : body });
-    }
+  if (cfg.check && day.wakeAt) {
+    // 朝は起床の1時間後、夕は起きている時間の3分の2。集中している間と、就寝前の知らせの近くでは出さない
+    const base = Number(String(day.id || '').replace(/\D/g, '')) || 0, [title, body] = FOCUS_MSGS[base % FOCUS_MSGS.length];
+    const quiet = at => at <= now + 30000 || (focus && at >= focus.startAt && at <= end) || before.some(x => Math.abs(x - at) < 30 * 60000);
+    const morning = day.wakeAt + 3600000, evening = day.wakeAt + Math.round((day.bedAt - day.wakeAt) * 2 / 3 / 60000) * 60000;
+    if (!quiet(morning) && morning < evening - 3600000) out.push({ id: 7190, at: morning, title: '最初のひとつから', body: nextLine || '今日やることを、ひとつだけ書き出しましょう。', ref });
+    if (!quiet(evening) && evening < day.bedAt) out.push({ id: 7191, at: evening, title, body: nextLine ? `${body}\n${nextLine}` : body, ref });
   }
   return out.sort((a, b) => a.at - b.at);
+}
+
+// 保存してある通知の設定を、いまの形にそろえる（前の形: 集中の区切りが一日じゅう鳴っていた）
+export function normalizeCfg(raw) {
+  const c = { ...NOTIFY_DEFAULT, ...(raw || {}) };
+  if (!raw || raw.v === 2) return c;
+  // 前の初期設定のままなら新しい初期設定に、選び直していた人はその選び方（と就寝の時刻）を残す
+  const r = [...(raw.remind || [])].sort((a, b) => b - a);
+  c.remind = !raw.remind || r.join() === '120,60,30' ? NOTIFY_DEFAULT.remind : [...r, 0];
+  c.focus = FOCUS_CHOICES.includes(raw.focus) ? raw.focus : NOTIFY_DEFAULT.focus;
+  c.v = 2;
+  return c;
 }
 
 // ------------------------------------------------------------ 保存
@@ -209,13 +321,13 @@ export async function loadTasks() { const v = await store.kvGet('tasks', []); re
 export async function saveTasks(list) { await store.kvSet('tasks', list); emit('tasks', null); }
 export async function loadDays() { const v = await store.kvGet('taskDays', []); return Array.isArray(v) ? v : []; }
 export async function saveDays(list) { await store.kvSet('taskDays', list); emit('tasks', null); }
-export async function getNotifyCfg() { return { ...NOTIFY_DEFAULT, ...(await store.kvGet('taskNotify', {})) }; }
+export async function getNotifyCfg() { return normalizeCfg(await store.kvGet('taskNotify', null)); }
 export async function setNotifyCfg(cfg) { await store.kvSet('taskNotify', cfg); emit('taskNotify', cfg); }
 
-// タスクを1件足す
-export async function addTask(kind, title, key = dayKey()) {
-  const now = Date.now();
-  const t = { id: newId('t'), kind, title, period: periodOf(kind, key), doneAt: 0, dropped: false, pct: 0, log: [], endedAt: 0, createdAt: now, updatedAt: now };
+// タスクを1件足す（key はその日。先の日を渡すと「やる日」になる）
+export async function addTask(kind, text, key = dayKey()) {
+  const now = Date.now(), { title, est } = parseEst(text);
+  const t = { id: newId('t'), kind, title, est: kind === 'project' ? 0 : est, period: periodOf(kind, key), doneAt: 0, dropped: false, pct: 0, log: [], endedAt: 0, createdAt: now, updatedAt: now };
   await saveTasks([...(await loadTasks()), t]);
   return t;
 }
@@ -235,8 +347,8 @@ export async function setProgress(id, pct) {
   const list = await loadTasks();
   const t = list.find(x => x.id === id);
   if (!t) return null;
-  const now = Date.now(), k = dayKey(now);
-  const log = (t.log || []).filter(x => dayKey(x.at) !== k);
+  const now = Date.now(), days = await loadDays(), k = currentDayKey(days, now);
+  const log = (t.log || []).filter(x => currentDayKey(days, x.at) !== k);
   log.push({ at: now, pct });
   return updateTask(id, { pct, log: log.slice(-400), doneAt: pct >= 100 ? (t.doneAt || now) : 0 });
 }
@@ -258,10 +370,11 @@ async function editSubs(pid, fn) {
   return t;
 }
 
-// サブタスクを足す（後ろに）
-export async function addSub(pid, title) {
-  const now = Date.now();
-  return editSubs(pid, subs => [...subs, { id: newId('s'), title, doneAt: 0, createdAt: now, updatedAt: now }]);
+// サブタスクを足す（ふだんは後ろに。first なら、まだのものの先頭に）
+export async function addSub(pid, text, first = false) {
+  const now = Date.now(), { title, est } = parseEst(text);
+  const x = { id: newId('s'), title, est, doneAt: 0, createdAt: now, updatedAt: now };
+  return editSubs(pid, subs => { const i = first ? subs.findIndex(y => !y.deleted && !y.doneAt) : -1; subs.splice(i < 0 ? subs.length : i, 0, x); return subs; });
 }
 
 // サブタスクの一部を変える
@@ -283,22 +396,108 @@ export async function moveSub(pid, sid, dir) {
   });
 }
 
+// サブタスクの並びを ids の順にする
+export async function reorderSubs(pid, ids) {
+  return editSubs(pid, subs => [...ids.map(id => subs.find(x => x.id === id)).filter(Boolean), ...subs.filter(x => !ids.includes(x.id))]);
+}
+
 // サブタスクを今日のタスクにする（今日のタスクを済ませると、サブタスクも済みになる）
 export async function subToToday(pid, sid, key = dayKey()) {
   const tasks = await loadTasks(), t = tasks.find(x => x.id === pid), sub = t && liveSubs(t).find(x => x.id === sid);
   if (!sub) return null;
-  const dup = tasks.find(x => x.kind === 'today' && x.link && x.link.sid === sid && x.period === periodOf('today', key) && !x.dropped);
-  if (dup) return dup;
+  const dup = tasks.find(x => x.kind === 'today' && x.link && x.link.sid === sid && !x.dropped && !x.doneAt);
+  if (dup) return dup.period === key ? dup : carryTo(dup.id, key);
   const now = Date.now();
-  const n = { id: newId('t'), kind: 'today', title: sub.title, tags: [], period: periodOf('today', key), doneAt: 0, dropped: false, pct: 0, log: [], link: { pid, sid }, endedAt: 0, createdAt: now, updatedAt: now };
+  const n = { id: newId('t'), kind: 'today', title: sub.title, est: sub.est || 0, tags: [], period: periodOf('today', key), doneAt: 0, dropped: false, pct: 0, log: [], link: { pid, sid }, endedAt: 0, createdAt: now, updatedAt: now };
   await saveTasks([...tasks, n]);
   return n;
+}
+
+// タスクを今の区切り（か、決めた日）へ移す。前のやり残しなら、繰り越した回数を1つ増やす
+export async function carryTo(id, key, today = key) {
+  const t = (await loadTasks()).find(x => x.id === id);
+  if (!t) return null;
+  const late = t.period < periodOf(t.kind, today);
+  return updateTask(id, { period: periodOf(t.kind, key), carries: (t.carries || 0) + (late ? 1 : 0) });
+}
+
+// 何度も繰り越したタスクを小さく割る: 最初の一歩を今日のタスクにする
+// プロジェクトから来たものは、そのプロジェクトのサブタスクとして前に差し込む。ほかは、もとのタスクをプロジェクトに変えてその下に置く
+export async function splitTask(id, text, key) {
+  const t = (await loadTasks()).find(x => x.id === id), first = parseEst(text);
+  if (!t || !first.title) return null;
+  const now = Date.now(), sub = { id: newId('s'), title: first.title, est: first.est, doneAt: 0, createdAt: now, updatedAt: now };
+  let pid = t.id;
+  const parent = t.link && (await loadTasks()).find(x => x.id === t.link.pid && !x.endedAt);
+  if (parent) {
+    pid = parent.id;
+    await editSubs(pid, subs => { const i = subs.findIndex(x => x.id === t.link.sid); subs.splice(i < 0 ? subs.length : i, 0, sub); return subs; });
+    await updateTask(t.id, { dropped: true });
+  } else await updateTask(t.id, { kind: 'project', period: '', est: 0, carries: 0, link: null, subs: [sub], reviewedAt: now });
+  return subToToday(pid, sub.id, key);
+}
+
+// ref が指すものを済みにする（on が false なら、まだに戻す）。サブタスクと、そこから送った今日のタスクは一緒に動かす
+export async function completeRef(ref, key, on = true) {
+  const [k, id, sid] = String(ref || '').split(':'), doneAt = on ? Date.now() : 0;
+  const t = (await loadTasks()).find(x => x.id === id);
+  if (!t) return false;
+  if (k === 's') {
+    await updateSub(id, sid, { doneAt });
+    for (const x of (await loadTasks()).filter(x => x.kind === 'today' && x.link && x.link.sid === sid && !x.dropped && (on ? !x.doneAt : x.period === key))) await updateTask(x.id, { doneAt });
+  } else if (t.kind === 'daily') {
+    const checks = { ...((await getDay(key)).checks || {}) };
+    if (on) checks[id] = doneAt; else delete checks[id];
+    await updateDay(key, { checks });
+  } else {
+    await updateTask(id, { doneAt });
+    if (t.link) await updateSub(t.link.pid, t.link.sid, { doneAt });
+  }
+  return true;
+}
+
+// ------------------------------------------------------------ 集中
+
+export async function getFocus() { return store.kvGet('taskFocus', null); }
+
+// 集中を始める（前の集中が残っていれば、先に記録する）
+export async function startFocus(ref, title, min) {
+  await endFocus();
+  await store.kvSet('taskFocus', { ref, title, min, startAt: Date.now() });
+  emit('taskNotify', null);
+}
+
+// 集中を終えて、かかった分をその日の記録に残す（1分に満たなければ残さない）。残した分を返す
+export async function endFocus() {
+  const f = await getFocus();
+  if (!f) return 0;
+  await store.kvSet('taskFocus', null);
+  const min = Math.min(f.min, Math.round((Date.now() - f.startAt) / 60000));
+  if (min >= 1) {
+    const key = currentDayKey(await loadDays(), f.startAt);
+    await updateDay(key, { focus: [...((await getDay(key)).focus || []), { at: f.startAt, min, ref: f.ref, title: f.title }] });
+  }
+  emit('taskNotify', null);
+  return min;
+}
+
+// 「30分あとで」を入れる（過ぎたものは片づける）
+export async function getSnoozes() { const v = await store.kvGet('taskSnooze', []); return Array.isArray(v) ? v : []; }
+export async function snooze(ref, title, min = 30) {
+  const now = Date.now();
+  await store.kvSet('taskSnooze', [...(await getSnoozes()).filter(x => x.at > now && x.ref !== ref), { at: now + min * 60000, ref, title }]);
+  emit('taskNotify', null);
 }
 
 // タスクを消す（ほかの端末にも伝わるよう記録する）
 export async function deleteTask(id) {
   await markDeleted(id);
   await saveTasks((await loadTasks()).filter(t => t.id !== id));
+}
+
+// 消したタスクを元に戻す（消した記録より新しくして、同期でも残るようにする）
+export async function restoreTask(t) {
+  await saveTasks([...(await loadTasks()).filter(x => x.id !== t.id), { ...t, updatedAt: Date.now() + 1 }]);
 }
 
 // 1日の記録を読む（なければ空の記録）

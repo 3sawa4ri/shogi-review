@@ -41,6 +41,7 @@
 | js/human.js / js/human/ | 人間の推定選択率（モデルの取り込み、別スレッドでの計算、レーティング別の表） |
 | js/sync.js | 端末どうしの同期（GitHub の非公開リポジトリの JSON 1つと合わせる） |
 | js/tasks.js / js/notify.js / js/views/tasks.js | タスク管理（データと計算、通知、画面 #tasks） |
+| js/views/task-focus.js / js/views/task-week.js / js/ui/dragsort.js | 集中の画面（#tasks/focus）、週の見直し（#tasks/week）、長押しの並べ替え |
 | tools/check.mjs | 確認テスト |
 
 ## 手元で画面を見る

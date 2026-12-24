@@ -13,7 +13,7 @@ import { renderKifu } from './views/kifu.js';
 import { loadQuotes, saveQuotes, randomQuote } from './mind.js';
 import { esc, catBadge, toast, imageURL, allTags, goto, ls } from './util.js';
 import { inApp, APP_KIND, canUpdateApp, checkAppUpdate, installAppUpdate, saveFile, startAutoBackup, runBackup, backupSoon, AUTO_NAME, FOLDER } from './native.js';
-import { renderTasks, homeTaskCard } from './views/tasks.js';
+import { renderTasks, homeTaskCard, bindHomeTask } from './views/tasks.js';
 import { loadTasks, saveTasks, loadDays, saveDays } from './tasks.js';
 import { startNotify } from './notify.js';
 import { hasModel, importModel, fetchModel, canFetchModel, removeModel, MODEL_URL } from './human.js';
@@ -112,6 +112,7 @@ async function renderHome() {
     ${!all.length ? `<h2>はじめに</h2><p>将棋クエストなどの画面で「シェアする」からこのアプリを選ぶか、「取り込み」から画像を選ぶと、局面を読み取って自動で分類します。</p>` : ''}
   </div>`;
   bindInstall();
+  bindHomeTask(main);
 }
 
 function engineLine() {
@@ -690,7 +691,7 @@ async function boot() {
     if (kind === 'synced') {
       updateBadge(); backupSoon();
       const h = location.hash || '#home';
-      if (h === '#home' || h.startsWith('#list') || h.startsWith('#tasks')) route();
+      if (h === '#home' || h.startsWith('#list') || h.startsWith('#tasks')) { if (!typing()) route(); }
     }
   });
   const shared = await takeShared();
@@ -702,6 +703,9 @@ async function boot() {
   });
   route();
 }
+
+// 書いている途中か（同期の描き直しで、打ちかけの文字を消さないように）
+function typing() { const el = document.activeElement; return !!(el && main.contains(el) && el.matches('input[type=text], textarea') && el.value); }
 
 let inboxTimer = null;
 function debounceInbox() { clearTimeout(inboxTimer); inboxTimer = setTimeout(() => { if ((location.hash || '').startsWith('#inbox')) renderInbox(); }, 400); }

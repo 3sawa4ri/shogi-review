@@ -28,6 +28,7 @@
 | js/views/editor.js | 読み取り結果の確認・修正画面（駒の配置、持ち駒、手番、四隅） |
 | js/views/problem.js | 問題を解く画面（正誤判定、別の詰み手順、不正解のときのエンジンの応手） |
 | js/ui/board.js | 盤の表示と、タップで指す操作 |
+| js/ui/evalgraph.js | ビジョンの対局後の評価値グラフ、指し手の一覧、KIF のコピー |
 | js/shogi.js | 将棋のルール（合法手、SFEN、BOD、日本語の棋譜） |
 | js/tsume.js / js/tsume-worker.js | 詰将棋ソルバー（変化つきの手順の木） |
 | js/classify.js | エンジンの解析結果から8種類に分類 |
@@ -37,7 +38,7 @@
 | js/recognize/reader.js | 画像から盤・駒・持ち駒・手番を読む（種類ごとの設定は PROFILES） |
 | js/recognize/img.js | 画像処理の部品（射影変換、色、連結成分など） |
 | js/store.js / js/srs.js / js/util.js | 端末内の保存（IndexedDB）、復習の間隔、小物 |
-| js/kifu.js / js/views/kifu.js | 棋譜（KIF / CSA）の読み込みと、棋譜から問題をつくる画面 |
+| js/kifu.js / js/views/kifu.js | 棋譜（KIF / CSA）の読み込みと KIF の書き出し、棋譜から問題をつくる画面 |
 | js/human.js / js/human/ | 人間の推定選択率（モデルの取り込み、別スレッドでの計算、レーティング別の表） |
 | js/sync.js | 端末どうしの同期（GitHub の非公開リポジトリの JSON 1つと合わせる） |
 | js/tasks.js / js/notify.js / js/views/tasks.js | タスク管理（データと計算、通知、画面 #tasks） |

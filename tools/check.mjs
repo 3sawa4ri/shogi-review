@@ -145,6 +145,17 @@ ok('同期: キーの順が違っても同じ中身なら同じ文字列', stabl
 // 棋譜の読み込み（KIF の「同」「打」「成」、変化は読まない、CSA、駒落ち）
 const { parseKifu } = await import('../js/kifu.js');
 const kif = parseKifu('手合割：平手\n手数----指手---------消費時間--\n   1 ７六歩(77)   ( 0:01/00:00:01)\n   2 ３四歩(33)\n   3 ２二角成(88)\n   4 同　銀(31)\n   5 ４五角打\n   6 投了\n変化：4手\n   4 同　飛(82)\n');
+{
+  // 書き出した KIF を読み直すと、同じ局面・同じ手順になる（後手番から、「同」「打」「成」、成駒の移動を含む）
+  const { toKIF } = await import('../js/kifu.js');
+  const st = Position.fromSFEN(parseKifu(['手合割：平手', '1 ７六歩(77)'].join('\n')).startSfen).play({ from: 56, to: 47, piece: 0, promote: false });
+  const mv = '3c3d 8h2b+ 3a2b B*4e B*5e 4e3d 5e9i+ 3d4c+ 9i8i'.split(' ');
+  const t = toKIF(st, mv, { sente: 'つようら王', gote: 'あなた', end: '中断', at: 1 }), back = parseKifu(t);
+  ok('棋譜: KIF の書き出し', back.startSfen === st.toSFEN() && back.moves.join() === mv.join() && back.stop === '中断' && back.info.gote === 'あなた' && t.includes('同　銀(31)'));
+  const { evalScale } = await import('../js/ui/evalgraph.js');
+  const g = evalScale([800, -32000, null], { base: 800, goal: 300, lose: -500 });
+  ok('ビジョン: グラフの範囲に目標と不正解の線が入り、詰みの値で縮まない', g.lo < 300 && g.hi > 1100 && g.lo > -1500 && g.clipped);
+}
 ok('棋譜: KIF', kif.moves.join(' ') === '7g7f 3c3d 8h2b+ 3a2b B*4e' && kif.stop === '投了');
 const csa = parseKifu('V2.2\nN+a\nN-b\nPI\n+\n+7776FU\n-3334FU\n+8822UM\n-3122GI\n+0045KA\n%TORYO\n');
 ok('棋譜: CSA', csa.moves.join(' ') === '7g7f 3c3d 8h2b+ 3a2b B*4e' && csa.info.sente === 'a');

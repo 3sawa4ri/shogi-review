@@ -196,7 +196,10 @@ dl.meta dt{color:var(--sub)}dl.meta dd{margin:0}
   .stage>.board{grid-area:bd;align-self:start}
   .stage .hp{font-size:16px;width:2.2em;height:2.2em}.stage .hp .pc{font-size:1em}.stage .hp b{font-size:.75em}
 }
-@media(prefers-reduced-motion:reduce){.stage,.prog i,.toast{transition:none}}
+/* 答えの欄・解いた直後の一言・下のお知らせは、出たときにふわっと（画面の切り替えと「正解！」は js/ui/fade.js） */
+@keyframes fadein{from{opacity:0}}
+.ans,#quote>.quote,.toast{animation:fadein .2s ease-out}
+@media(prefers-reduced-motion:reduce){.stage,.prog i,.toast{transition:none}.ans,#quote>.quote,.toast{animation:none}}
 
 .card{background:var(--card);border:1px solid var(--line,#ddd);border-radius:12px;padding:12px;margin:10px 0}
 .card.install{border-color:var(--acc);background:var(--soft)}

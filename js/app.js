@@ -7,6 +7,7 @@ import { engine, npsText } from './engine.js';
 import { isDue, dueLabel } from './srs.js';
 import { renderProblem } from './views/problem.js';
 import { miniBoardSVG } from './ui/board.js';
+import { swapScreen } from './ui/fade.js';
 import { renderEditor } from './views/editor.js';
 import { renderMind, quoteHTML, listSwitch } from './views/mind.js';
 import { renderKifu } from './views/kifu.js';
@@ -45,8 +46,8 @@ let cleanup = null;
 const STATUS_JA = { reading: '読み取り中', review: '確認待ち', queued: '解析待ち', analyzing: '解析中', ready: '分類済み', error: 'エラー' };
 
 // ------------------------------------------------------------ 画面の切り替え
-async function route() {
-  if (cleanup) { try { cleanup(); } catch (e) { /* 何もしない */ } cleanup = null; }
+// fade: 別の画面へ移るとき true（同じ画面の描き直しでは、ちらつかないようにフェードしない）
+async function route(fade = false) {
   const h = location.hash.slice(1) || 'home';
   const [path, qs] = h.split('?');
   const q = new URLSearchParams(qs || '');
@@ -57,6 +58,14 @@ async function route() {
     // 読み上げ機能向けに、今いる画面のタブを伝える
     if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
+  const draw = () => drawScreen(name, arg, q);
+  if (fade) await swapScreen(main, draw); else await draw();
+  updateBadge();
+}
+
+// 画面の中身を描く
+async function drawScreen(name, arg, q) {
+  if (cleanup) { try { cleanup(); } catch (e) { /* 何もしない */ } cleanup = null; }
   window.scrollTo(0, 0);
   try {
     if (name === 'inbox') await renderInbox();
@@ -74,7 +83,6 @@ async function route() {
     console.error(e);
     main.innerHTML = `<div class="wrap"><div class="alert err">画面を表示できませんでした: ${esc(e.message)}</div></div>`;
   }
-  updateBadge();
 }
 
 async function updateBadge() {
@@ -304,10 +312,10 @@ async function renderReview(q) {
   const show = async () => {
     if (cleanup) { cleanup(); cleanup = null; }
     if (i >= queue.length) { goto(`#review?${new URLSearchParams(bm ? keep : { ...(cat ? { c: cat } : {}), ...(tag ? { t: tag } : {}) })}&done=${Date.now()}`); return; }
-    cleanup = await renderProblem(main, queue[i], { review: { index: i, total: queue.length, label, next: () => { i++; show(); } } });
+    cleanup = await renderProblem(main, queue[i], { review: { index: i, total: queue.length, label, next: () => { i++; swapScreen(main, show); } } });
     window.scrollTo(0, 0);
   };
-  show();
+  await show();
 }
 
 // ------------------------------------------------------------ 設定
@@ -683,7 +691,8 @@ async function boot() {
   startSync(inApp ? APP_KIND : 'Web版');
   if (restored) toast('端末の保存が消えていたので、同期先を戻しました。まもなく同期します');
   startNotify();
-  window.addEventListener('hashchange', route);
+  history.scrollRestoration = 'manual'; // 戻るときに、消えかけの画面が動かないように（どの画面も上端から出す）
+  window.addEventListener('hashchange', () => route(true));
   onChange(kind => {
     if (kind === 'progress') { showProgress(); const e = document.getElementById('eng'); if (e) e.innerHTML = engineLine(); }
     if (kind === 'positions') { updateBadge(); if ((location.hash || '').startsWith('#inbox')) debounceInbox(); }
@@ -701,7 +710,7 @@ async function boot() {
     const n = await takeShared();
     if (n) { toast(`共有された画像を${n}枚取り込みました`); location.hash = '#inbox'; }
   });
-  route();
+  route(true);
 }
 
 // 書いている途中か（同期の描き直しで、打ちかけの文字を消さないように）

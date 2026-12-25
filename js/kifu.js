@@ -1,6 +1,6 @@
 // 棋譜ファイル（KIF / KIFU / CSA）を読み、開始局面と指し手（USI）の列にする
 // 返り値 { startSfen, moves:[USI], info:{sente, gote, title}, stop:'投了など' }
-import { Position, sqOf, sqName, sqFromName } from './shogi.js';
+import { Position, sqOf, sqName, sqFromName, fileOf, rankOf, KANJI } from './shogi.js';
 
 const HIRATE = 'lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1';
 // 手合割（駒落ちは上手＝後手から指す）
@@ -53,6 +53,25 @@ export function positionsOf(g) {
   });
   out.push({ ply: g.moves.length + 1, sfen: p.toSFEN(), move: '', moveJa: '' }); // 最後の局面
   return out;
+}
+
+// 開始局面（Position）と指し手（USI）の列から KIF の文字列を作る。end は終わり方（投了・詰み・中断など）、at は始めた時刻
+export function toKIF(start, moves, { sente = '', gote = '', end = '中断', at = 0 } = {}) {
+  const z = n => String(n).padStart(2, '0'), d = new Date(at);
+  const out = at ? [`開始日時：${d.getFullYear()}/${z(d.getMonth() + 1)}/${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}:${z(d.getSeconds())}`] : [];
+  out.push(start.toBOD().trimEnd(), `先手：${sente}`, `後手：${gote}`, '手数----指手---------消費時間--');
+  const row = (k, t) => out.push(`${String(k).padStart(4)} ${t}`);
+  let p = start, prev = -1;
+  moves.forEach((u, i) => {
+    const m = p.findMove(u);
+    const dest = m.to === prev ? '同　' : ZEN[fileOf(m.to)] + KAN[rankOf(m.to)];
+    const what = m.from < 0 ? `${KANJI[m.piece]}打` : `${KANJI[Math.abs(p.board[m.from])]}${m.promote ? '成' : ''}(${fileOf(m.from)}${rankOf(m.from)})`;
+    row(i + 1, `${dest}${what}   ( 0:00/00:00:00)`);
+    prev = m.to;
+    p = p.play(m);
+  });
+  row(moves.length + 1, end);
+  return out.join('\n') + '\n';
 }
 const sq = (file, rank) => sqName(sqOf(file, rank));
 

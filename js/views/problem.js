@@ -11,6 +11,7 @@ import { loadQuotes, pickFor, linkQuote } from '../mind.js';
 import { quoteHTML } from './mind.js';
 import { showHuman } from '../human.js';
 import { altLines, openMateTree } from './mate-tree.js';
+import { mountEvalGraph } from '../ui/evalgraph.js';
 import { fadeIn } from '../ui/fade.js';
 import { esc, catBadge, toast, copyText, imageURL, allTags, goto, ls } from '../util.js';
 
@@ -48,6 +49,7 @@ export async function renderProblem(root, id, { review = null } = {}) {
   const view = new BoardView($('#stage'));
   let pos, node, practice = false, recorded = false, done = false, busy = false, timer = null, vis = null, learned = false, work = null;
   let mode = ls.get('tq-mode', 'main'), alts = [];
+  let revealed = false; // 候補手の表を出したか
   let study = null, studyTicket = 0; // 自由に検討しているときの {hist: [{pos, last}]}
   // 後手番から解く問題は、実戦と同じく後手側から見た盤にする（「盤を反転」でいつでも切り替えられる）
   let flip = Position.fromSFEN(p.sfen).turn === 1;
@@ -83,6 +85,7 @@ export async function renderProblem(root, id, { review = null } = {}) {
     const hint = { '詰将棋': '詰ませてください', '必至': '必至をかけてください', '逃れ': '詰みを逃れる手を指してください', '次の一手': '次の一手を指してください', '課題局面': '最善と思う手を指してください' }[p.category] || '最善手を指してください';
     const a = answerOf();
     if (a.type === 'vision') {
+      if (revealed) { revealed = false; renderSide(); } // 指し直すときは、候補手と評価値をまた隠す
       const goal = `評価値を${evText(a.goal)}点上げてください`;
       say(a.kind === 'win'
         ? `${who}番です。優勢です。つようら王と交互に指して、${goal}。最初の手は上位3手から。${evText(a.lose)}点まで下がると不正解`
@@ -211,16 +214,17 @@ export async function renderProblem(root, id, { review = null } = {}) {
   // 勝ち／逆転のビジョン: 1手指すたびにつようら王が応手を返し、評価値で正解・不正解を決める
   async function visionMove(m, a) {
     if (!engine.supported()) { say('この画面ではエンジンを動かせません（ページを再読み込みしてください）', 'bad'); return; }
-    if (!vis) vis = { n: 0 };
+    if (!vis) vis = { n: 0, at: Date.now(), hist: [{ pos, last: view.last, ev: a.base }] }; // hist: 対局後のグラフと KIF のための記録
     if (vis.n === 0 && !a.lines.slice(0, 3).some(l => l.move === toUSI(m))) { apply(m); wrongMove('（エンジンの上位3手に入っていません）'); return; }
-    apply(m); vis.n++;
+    visApply(m, true); vis.n++;
     const after = pos, ticket = ++replyTicket;
-    if (!after.legalMoves().length) { visionEnd(true, '正解！ 詰ませました'); return; }
+    if (!after.legalMoves().length) { vis.hist.at(-1).ev = 32000; vis.end = '詰み'; visionEnd(true, '正解！ 詰ませました'); return; }
     busy = true; say('つようら王が応手を考えています…');
     let lines = [];
     try { lines = await engine.analyze(after.toSFEN(), { multipv: VISION[a.kind].multipv, movetimeMs: VISION_MS }); } catch (e) { lines = []; }
     if (ticket !== replyTicket || pos !== after) return; // やり直したなど
     busy = false;
+    if (lines.length) vis.hist.at(-1).ev = -score(lines[0]); // 自分の手の評価値は、つようら王が最善で応じるときの値
     const goal = evText(a.base + a.goal);
     const l = lines.length ? pickReply(lines, a) : null;
     if (!l && lines.length) {
@@ -228,7 +232,7 @@ export async function renderProblem(root, id, { review = null } = {}) {
       const bm = after.findMove(lines[0].move);
       if (bm) {
         const note = `つようら王の最善の応手 ${after.moveJa(bm, view.last)}`;
-        apply(bm);
+        visApply(bm, false, -score(lines[0]), 0);
         visionEnd(true, `正解！ ${note}でも評価値が${evText(-score(lines[0]))}になり、目標の${goal}を防げません`);
         return;
       }
@@ -236,13 +240,29 @@ export async function renderProblem(root, id, { review = null } = {}) {
     const rm = l && after.findMove(l.move);
     if (!rm) { done = true; say('つようら王が応手を返せませんでした。「やり直す」で解き直せます', 'bad'); return; }
     const k = lines.indexOf(l);
-    const note = `つようら王の応手は ${after.moveJa(rm, view.last)}${k > 0 ? `（${k + 1}番目の候補）` : ''}`;
-    apply(rm);
+    const note = `つようら王の応手は ${after.moveJa(rm, view.last)}`;
     const j = judge(a, l);
+    visApply(rm, false, j.ev, k);
+    if (!pos.legalMoves().length) vis.end = '詰み';
     if (j.result === 'ok') visionEnd(true, `正解！ ${note}。評価値が${evText(j.ev)}になり、目標の${goal}に届きました`);
     else if (j.result === 'ng') visionEnd(false, j.mated ? `${note}。詰みを逃れられません` : `${note}。評価値が${evText(j.ev)}まで下がりました（最初より${-a.lose}点以上の悪化）`);
     else if (vis.n >= VISION_MAX_MOVES) visionEnd(false, `${VISION_MAX_MOVES}手指しましたが、評価値が${goal}に届きませんでした`);
-    else say(`${note}。評価値 ${evText(j.ev)}（目標 ${goal}${a.lose != null ? `／${evText(a.base + a.lose)}で不正解` : ''}）。続けてください`);
+    else say(`${note}。続けてください（あと${VISION_MAX_MOVES - vis.n}手）`); // 評価値はヒントになるので、対局中は出さない
+  }
+
+  // ビジョンの対局で1手進め、対局後のグラフのために記録する。ev は挑戦者から見た評価値、rank は候補手の何番目か（0から）
+  function visApply(m, mine, ev = null, rank = 0) {
+    const usi = toUSI(m), ja = pos.moveJa(m, view.last);
+    apply(m);
+    vis.hist.push({ pos, last: view.last, usi, ja, ev, mine, rank });
+  }
+
+  // 対局後のグラフで選んだ手の局面を盤に出す（検討中なら、そこから検討を続ける）
+  function visJump(k) {
+    clearInterval(timer); timer = null; replyTicket++;
+    if (study) { study.hist = vis.hist.slice(0, k + 1); study.ply = knownPly(); studyJump(k); return; }
+    const h = vis.hist[k];
+    pos = h.pos; view.last = h.last; view.sel = null; view.set(pos);
   }
 
   function visionEnd(ok, text) {
@@ -265,6 +285,18 @@ export async function renderProblem(root, id, { review = null } = {}) {
     $('#sOut').innerHTML = '';
     say('検討中です。盤の駒を自由に動かせます（正誤の記録はしません）');
     studyHuman();
+  }
+
+  // 検討をやめる。ビジョンの対局後なら、グラフを残したまま対局の最後の局面に戻る（ほかは最初から解き直す）
+  function endStudy() {
+    if (!vis || vis.hist.length < 2) { start(); return; }
+    study = null; studyTicket++; done = true;
+    $('#studyBox').classList.add('hidden');
+    $('#sOut').innerHTML = ''; $('#sHuman').innerHTML = '';
+    $('#show').classList.remove('hidden');
+    say('検討を終えました。「やり直す」で指し直せます');
+    showAnswer(false);
+    visJump(vis.hist.length - 1);
   }
 
   // 棋譜から拾った局面なら、その手数（分からなければ 0）
@@ -412,7 +444,8 @@ export async function renderProblem(root, id, { review = null } = {}) {
           : `<div class="var"><em>${esc(v.ply)}手目${v.after ? `（${esc(v.after)}のあと）` : ''}${v.found ? '・見つけた手' : ''}</em> ${esc(v.line)}<i>${esc(v.len)}手</i></div>`).join('')}</div>` : '')
         + '<div class="btns" style="margin-top:10px"><button class="b small" data-tree>樹形図で見る</button></div>';
     } else if (a.type === 'vision') {
-      box.innerHTML = `最初の評価値は${esc(evText(a.base))}。目標は${esc(evText(a.base + a.goal))}以上です。<small>上位の候補手は右の表のとおりです</small>`;
+      box.innerHTML = `最初の評価値は${esc(evText(a.base))}。目標は${esc(evText(a.base + a.goal))}以上です。<small>上位の候補手は右の表のとおりです</small><div></div>`;
+      if (vis && vis.hist.length > 1) mountEvalGraph(box.lastElementChild, { hist: vis.hist, a, end: vis.end || '中断', at: vis.at, onPick: visJump });
     } else if (a.type === 'candidates') {
       box.innerHTML = '上位の候補手は右の表のとおりです。<small>評価値が拮抗しているので、手の意味の違いを比べてみてください</small>';
     } else {
@@ -456,7 +489,6 @@ export async function renderProblem(root, id, { review = null } = {}) {
     $('#stage').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
-  let revealed = false;
   async function renderSide(reveal) {
     const opened = reveal && !revealed;
     if (reveal) revealed = true;
@@ -470,7 +502,7 @@ export async function renderProblem(root, id, { review = null } = {}) {
     const mine = quotes.filter(q => (q.pids || []).includes(p.id)), others = quotes.filter(q => !(q.pids || []).includes(p.id));
     side.innerHTML = `
       <div class="btns" style="margin-bottom:8px">${catBadge(p.category)}<select id="cat" aria-label="分類を変える">${CATEGORIES.map(c => `<option${c === p.category ? ' selected' : ''}>${c}</option>`).join('')}</select>${p.manualCategory ? '<span class="sub">手動で変更</span>' : ''}</div>
-      ${p.reason ? `<p class="sub" style="margin:4px 0 10px">${esc(p.reason)}${p.manualCategory && p.analysis ? `（自動の分類: ${esc(p.analysis.autoCategory)}）` : ''}</p>` : ''}
+      ${p.reason && (revealed || answerOf().type !== 'vision') ? `<p class="sub" style="margin:4px 0 10px">${esc(p.reason)}${p.manualCategory && p.analysis ? `（自動の分類: ${esc(p.analysis.autoCategory)}）` : ''}</p>` : ''}
       <dl class="meta">
         <dt>復習成績</dt><dd>${h.length ? `${oks}/${h.length}回正解（${h.slice(-5).map(x => x.ok ? '○' : '×').join('')}）` : 'まだ解いていません'}</dd>
         <dt>次の出題</dt><dd>${p.status === 'ready' ? esc(dueLabel(p)[0]) + `（${p.box || 0}/5段階）` : '—'}</dd>
@@ -567,7 +599,7 @@ export async function renderProblem(root, id, { review = null } = {}) {
     study.ply = knownPly();
     studyJump(0);
   });
-  $('#sEnd').addEventListener('click', () => start());
+  $('#sEnd').addEventListener('click', endStudy);
   $('#sGo').addEventListener('click', studyAnalyze);
   $('#sHu').addEventListener('click', () => { huOn = !huOn; ls.set('study-human', huOn ? '1' : ''); if (study) studyHuman(); });
   if (review) $('#next').addEventListener('click', () => review.next());

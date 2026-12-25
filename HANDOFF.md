@@ -59,6 +59,7 @@ js/views/editor.js      読み取り結果の確認・修正、手入力
 js/views/kifu.js        棋譜から問題をつくる画面（#kifu）
 js/kifu.js              KIF / CSA の読み込み（駒落ち・局面図つき・Shift_JIS も可）
 js/ui/board.js          盤の表示、タップでの指し手入力、駒パレット
+js/ui/fade.js           画面の切り替えと「正解！」などの表示のフェード（不透明度だけ。「動きを減らす」の設定では出さない）
 js/pipeline.js          取り込み→読み取り→確認→解析の流れ、設定、共有の受け取り
 js/classify.js          分類の判定（しきい値 DEFAULTS）
 js/engine.js            エンジン（WASM）との USI 通信

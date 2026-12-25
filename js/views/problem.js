@@ -11,6 +11,7 @@ import { loadQuotes, pickFor, linkQuote } from '../mind.js';
 import { quoteHTML } from './mind.js';
 import { showHuman } from '../human.js';
 import { altLines, openMateTree } from './mate-tree.js';
+import { fadeIn } from '../ui/fade.js';
 import { esc, catBadge, toast, copyText, imageURL, allTags, goto, ls } from '../util.js';
 
 export async function renderProblem(root, id, { review = null } = {}) {
@@ -53,7 +54,7 @@ export async function renderProblem(root, id, { review = null } = {}) {
   view.flip = flip;
   const input = new MoveInput(view, m => submit(m));
 
-  const say = (t, kind) => { const m = $('#msg'); m.textContent = t; m.className = 'msg' + (kind ? ' ' + kind : ''); view.feedback(kind); };
+  const say = (t, kind) => { const m = $('#msg'); m.textContent = t; m.className = 'msg' + (kind ? ' ' + kind : ''); fadeIn(m); view.feedback(kind); };
 
   function start() {
     clearInterval(timer); timer = null; replyTicket++;
@@ -457,6 +458,7 @@ export async function renderProblem(root, id, { review = null } = {}) {
 
   let revealed = false;
   async function renderSide(reveal) {
+    const opened = reveal && !revealed;
     if (reveal) revealed = true;
     const side = $('#side');
     const h = p.history || [];
@@ -496,6 +498,7 @@ export async function renderProblem(root, id, { review = null } = {}) {
         <button class="b small danger" id="del">削除</button>
       </div>
       <div id="imgWrap" style="margin-top:14px"></div>`;
+    if (opened) fadeIn(side); // 候補手などが初めて出るとき
     showHuman(side.querySelector('#human'), [Position.fromSFEN(p.sfen)], { ply: knownPly(), lines: lines.map(l => l.move) });
     if (p.imageId) {
       const url = await imageURL(p.imageId);

@@ -28,6 +28,7 @@
 | js/views/editor.js | 読み取り結果の確認・修正画面（駒の配置、持ち駒、手番、四隅） |
 | js/views/problem.js | 問題を解く画面（正誤判定、別の詰み手順、不正解のときのエンジンの応手） |
 | js/ui/board.js | 盤の表示と、タップで指す操作 |
+| js/ui/fade.js | 画面の切り替えと「正解！」などの表示のフェード |
 | js/shogi.js | 将棋のルール（合法手、SFEN、BOD、日本語の棋譜） |
 | js/tsume.js / js/tsume-worker.js | 詰将棋ソルバー（変化つきの手順の木） |
 | js/classify.js | エンジンの解析結果から8種類に分類 |

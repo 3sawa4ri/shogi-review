@@ -3,6 +3,7 @@
 // found: 解く途中で見つけて書き足した手（解く画面が付ける）
 import { Position } from '../shogi.js';
 import { BoardView } from '../ui/board.js';
+import { fadeIn, fadeRemove } from '../ui/fade.js';
 import { esc } from '../util.js';
 
 // 本手順の日本語の並び（続きを確かめていないところで止まる）
@@ -63,6 +64,7 @@ export function openMateTree(sfen, tree, flip = false) {
       </div>
     </div>`;
   document.body.appendChild(dlg);
+  fadeIn(dlg);
   const view = new BoardView(dlg.querySelector('.mt-board'));
   view.flip = flip;
   const cap = dlg.querySelector('.mt-cap');
@@ -111,7 +113,7 @@ export function openMateTree(sfen, tree, flip = false) {
     dlg.querySelectorAll(`.mt-mv[data-k="${k}"]`).forEach(b => b.classList.add('on'));
   }
 
-  function close() { document.removeEventListener('keydown', onKey); dlg.remove(); }
+  function close() { document.removeEventListener('keydown', onKey); fadeRemove(dlg); }
   function onKey(e) { if (e.key === 'Escape') close(); }
   document.addEventListener('keydown', onKey);
   dlg.addEventListener('click', e => {

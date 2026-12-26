@@ -10,7 +10,7 @@ const VER = 'v52';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/store.js', 'js/shogi.js', 'js/tsume.js', 'js/tsume-worker.js', 'js/engine.js', 'js/classify.js', 'js/vision.js',
-  'js/pipeline.js', 'js/srs.js', 'js/util.js', 'js/mind.js', 'js/native.js', 'js/sync.js', 'js/ui/board.js', 'js/ui/evalgraph.js', 'js/ui/fade.js', 'js/views/problem.js', 'js/views/mate-tree.js', 'js/views/editor.js', 'js/views/mind.js', 'js/views/kifu.js', 'js/kifu.js', 'js/human.js', 'js/human/net.js', 'js/human/file.js', 'js/human/worker.js', 'js/human/kernel.wasm', 'js/tasks.js', 'js/notify.js', 'js/views/tasks.js', 'js/views/task-focus.js', 'js/views/task-week.js', 'js/views/task-log.js', 'js/ui/sleepgraph.js', 'js/ui/dragsort.js',
+  'js/pipeline.js', 'js/srs.js', 'js/util.js', 'js/mind.js', 'js/native.js', 'js/sync.js', 'js/ui/board.js', 'js/ui/evalgraph.js', 'js/ui/fade.js', 'js/views/problem.js', 'js/views/mate-tree.js', 'js/views/editor.js', 'js/views/mind.js', 'js/views/kifu.js', 'js/kifu.js', 'js/human.js', 'js/human/net.js', 'js/human/file.js', 'js/human/worker.js', 'js/human/kernel.wasm', 'js/tasks.js', 'js/notify.js', 'js/views/tasks.js', 'js/views/task-focus.js', 'js/views/task-week.js', 'js/views/task-log.js', 'js/views/task-read.js', 'js/ui/sleepgraph.js', 'js/ui/dragsort.js',
   'js/recognize/img.js', 'js/recognize/reader.js',
   'engine/yaneuraou.tsuyou.js', 'engine/yaneuraou.tsuyou.wasm', 'engine/yaneuraou.tsuyou.relaxed.wasm', 'engine/yaneuraou.tsuyou.worker.js',
   'engine/eval/nn.bin', 'engine/eval/progress.bin',

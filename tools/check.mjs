@@ -206,6 +206,10 @@ const sd = [{ id: '2026-12-06', wakeAt: at(2026, 12, 6, 7), bedAt: at(2026, 12, 
 ok('振り返り: 睡眠時間（泊まり明けの昼寝も。寝た時刻がなければ予定から。間の日が抜けたら出さない）', T.sleepBefore(sd, '2026-12-09').ms === 5.5 * 3600000 && !T.sleepBefore(sd, '2026-12-09').planned
   && T.sleepBefore(sd, '2026-12-10').ms === 6.5 * 3600000 && T.sleepBefore(sd, '2026-12-10').planned && !T.sleepBefore(sd, '2026-12-08') && !T.sleepBefore(sd, '2026-12-06'));
 ok('振り返り: 寝た時刻は、まだ入れていない前の日の分をたずねる', T.lastNight(sd, '2026-12-10', at(2026, 12, 10, 8)).id === '2026-12-09' && !T.lastNight(sd, '2026-12-09', at(2026, 12, 9, 15)) && !T.lastNight(sd, '2026-12-13', at(2026, 12, 13, 8)));
+{
+  const { paragraphs } = await import(pathToFileURL(path.join(root, 'js/views/task-read.js')).href);
+  ok('振り返り: 読む画面は空の行で段落に分け、改行と字下げは残す', paragraphs('　あ\nい\r\n\r\n　\n　う\n\n').join('|') === '　あ\nい|　う' && !paragraphs(' \n').length);
+}
 const lt = [...tk, { id: 'g', kind: 'today', title: 'G', period: '2026-12-10', was: ['2026-12-08', '2026-12-09'], createdAt: 7 }, { id: 'h', kind: 'today', title: 'H', period: '2026-12-09', dropped: true, createdAt: 8 }, { id: 'i', kind: 'daily', title: 'I', createdAt: at(2026, 12, 10, 9) }];
 ok('振り返り: その日に決めたタスクと結果（繰り越しは元の日にも残る・やめたものは数えない）', (() => { const p = T.dayPlan(lt, sd, '2026-12-09'); return p.items.map(x => x.title + ':' + x.state).join() === 'A:open,G:carried,H:dropped,D:done,（消したタスク）:done' && p.done === 2 && p.total === 4; })());
 ok('振り返り: 出す日は新しい順で、先の日は出さない', T.logDays(lt, sd, '2026-12-09')[0] === '2026-12-09' && T.logDays(lt, sd, '2026-12-09').includes('2026-12-01'));

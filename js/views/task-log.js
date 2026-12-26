@@ -6,6 +6,7 @@ import {
 } from '../tasks.js';
 import { mountSleepGraph, sleepMean } from '../ui/sleepgraph.js';
 import { bedPicker, pickedBed } from './tasks.js';
+import { takeLastRead } from './task-read.js';
 
 const PAGE = 14; // 一度に出す日数
 let shown = PAGE;
@@ -37,7 +38,13 @@ export async function renderLog(root) {
   </div>`;
   mountSleepGraph(root.querySelector('#sleep'), rows);
   bindLog(root.firstElementChild, again);
+  // 全文を読んで戻ってきたら、その日のカードを出す
+  const back = takeLastRead(), card = back && root.querySelector(`[data-day="${back}"]`);
+  if (card) card.scrollIntoView();
 }
+
+// 全文を読む画面を開くボタン（文章が欄に収まらないときだけ見せる）
+const moreHTML = k => `<button class="b tiny hidden" data-read="${k}" aria-label="${dayLabel(k)}のジャーナリングの続きを読む">続きを読む</button> `;
 
 // 1日分のカード
 function dayHTML(k, today, tasks, days) {
@@ -67,8 +74,8 @@ function dayHTML(k, today, tasks, days) {
     ${moved.length ? `<p class="ex"><span class="sub">プロジェクト</span> ${moved.map(([t, v]) => `${esc(t.title)} ${v > 0 ? '+' : ''}${v}%`).join('、')}</p>` : ''}
     ${focus ? `<p class="ex"><span class="sub">集中</span> ${focus}</p>` : ''}
     <h4>ジャーナリング</h4>
-    ${write ? `<textarea class="prose" data-note="${k}" aria-label="${dayLabel(k)}のジャーナリング" placeholder="何に没頭できたか、どこで流されたか、明日はどうするか">${esc(d.note || '')}</textarea><p class="note" data-msg aria-live="polite"></p>`
-      : `${d.note ? `<p class="dnote">${esc(d.note)}</p>` : ''}<button class="b tiny" data-write="${k}">${d.note ? '直す' : '書く'}</button>`}
+    ${write ? `<textarea class="prose" data-long data-note="${k}" aria-label="${dayLabel(k)}のジャーナリング" placeholder="何に没頭できたか、どこで流されたか、明日はどうするか">${esc(d.note || '')}</textarea><p class="note" aria-live="polite"></p>${moreHTML(k)}`
+      : `${d.note ? `<p class="dnote clamp" data-long>${esc(d.note)}</p>${moreHTML(k)}` : ''}<button class="b tiny" data-write="${k}">${d.note ? '直す' : '書く'}</button>`}
     ${d.question ? `<p class="dnote"><span class="sub">明日の自分への問い</span><br>${esc(d.question)}${d.answer ? `<br><span class="sub">次の日の答え</span><br>${esc(d.answer)}` : ''}</p>` : ''}
   </section>`;
 }
@@ -120,6 +127,7 @@ function bindLog(el, again) {
     const b = e.target.closest('button');
     if (!b) return;
     await pending;
+    if (b.dataset.read) { goto(`#tasks/read?d=${b.dataset.read}`); return; }
     if (b.dataset.span) { ls.set('sleepSpan', b.dataset.span); again(); return; }
     if (b.id === 'more') { shown += PAGE; again(); return; }
     if (b.dataset.times) { editing = b.dataset.times; again(); return; }
@@ -127,6 +135,10 @@ function bindLog(el, again) {
     if (b.dataset.tsave) { if (await saveTimes(b.dataset.tsave)) { editing = ''; toast('時刻を記録しました'); again(); } return; }
     if (b.dataset.write) { writing = b.dataset.write; await again(); const t = document.querySelector(`[data-note="${writing}"]`); if (t) t.focus({ preventScroll: true }); }
   });
+  // 欄に収まらない文章にだけ「続きを読む」を出す（画面の幅が変わったときと、書き足したときも確かめる）
+  const check = t => { const b = t.closest('.dlog').querySelector('[data-read]'); if (b) b.classList.toggle('hidden', t.scrollHeight <= t.clientHeight + 2); };
+  const ro = new ResizeObserver(l => l.forEach(x => check(x.target)));
+  el.querySelectorAll('[data-long]').forEach(t => { check(t); ro.observe(t); t.addEventListener('input', () => check(t)); });
   // ジャーナリングは、打つのをやめて少しするか、欄を離れたら保存する
   el.querySelectorAll('[data-note]').forEach(t => {
     let timer = null, saved = t.value;

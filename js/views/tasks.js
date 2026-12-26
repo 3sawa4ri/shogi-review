@@ -1,4 +1,4 @@
-// タスク管理の画面（#tasks: 今日の流れ、#tasks/log と #tasks/habits: 振り返り、#tasks/focus: 集中、#tasks/week: 週の見直し）
+// タスク管理の画面（#tasks: 今日の流れ、#tasks/log と #tasks/habits: 振り返り、#tasks/read: ジャーナリングを読む、#tasks/focus: 集中、#tasks/week: 週の見直し）
 import { esc, toast, goto, ls } from '../util.js';
 import {
   REMIND_CHOICES, EST_CHOICES, CARRY_LIMIT, loadTasks, loadDays, getDay, updateDay, addTask, updateTask, deleteTask, restoreTask, setProgress, reorderTasks, moveInOrder, parseTags,
@@ -10,6 +10,7 @@ import { bindDragSort } from '../ui/dragsort.js';
 import { renderFocus, pickFocus } from './task-focus.js';
 import { renderWeek } from './task-week.js';
 import { renderLog, renderHabits } from './task-log.js';
+import { renderRead } from './task-read.js';
 
 // 追加の入れ先（date は、やる日を決めて置いておくもの）
 const DESTS = { today: '今日', date: '日を決めて', daily: '毎日', project: 'プロジェクト', month: '今月', year: '今年' };
@@ -46,7 +47,8 @@ export function bindHomeTask(root) {
   if (b) b.addEventListener('click', () => pickFocus(b.dataset.homefocus));
 }
 
-export async function renderTasks(root, arg) {
+export async function renderTasks(root, arg, q) {
+  if (arg === 'read') return renderRead(root, q.get('d') || '');
   if (arg === 'log') return renderLog(root);
   if (arg === 'habits') return renderHabits(root);
   if (arg === 'focus') return renderFocus(root);

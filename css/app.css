@@ -312,6 +312,16 @@ textarea.prose{font:15px/1.6 var(--sans)}
 .pbar i{position:absolute;left:0;top:0;bottom:0;background:var(--acc)}
 .pbar b{position:relative;display:block;text-align:center;font:700 13px/22px var(--sans);mix-blend-mode:difference;color:#fff}
 .dnote{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0;padding:6px 10px;border-left:3px solid var(--acc);background:var(--soft);border-radius:0 6px 6px 0;font-size:15px}
+/* ジャーナリングを読む画面 */
+.dnote.clamp{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;overflow:hidden;padding-bottom:0;border-bottom:6px solid var(--soft)}
+.dlog textarea{field-sizing:content;max-height:40vh}
+.reader{max-width:680px}.reader .rbar{display:flex;justify-content:space-between;gap:8px}
+.reader article{padding:28px 4px 36px}.reader h1{font-size:clamp(26px,7vw,36px)}
+.reader article>p{margin:0 0 1.5em;font-size:17px;line-height:2.05;white-space:pre-wrap;overflow-wrap:anywhere;line-break:strict}
+.reader article>p.sub,.reader article>p.note{margin:0;font-size:14px;line-height:1.6}.reader article>p.rlen{margin:6px 0 28px;padding-bottom:16px;border-bottom:1px solid var(--line)}
+.reader aside{margin-top:36px;padding:14px 16px;border-radius:12px;background:var(--soft)}.reader aside p{margin:2px 0 10px;white-space:pre-wrap;overflow-wrap:anywhere}
+.reader textarea{margin-top:16px;min-height:55vh;font-size:17px;line-height:1.9;field-sizing:content}
+.rnav{display:grid;grid-template-columns:1fr 1fr;gap:10px;border-top:1px solid var(--line);padding-top:14px}.rnav a{padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);text-decoration:none}.rnav .next{text-align:right}
 /* 振り返り: 一日ごとのカードと睡眠時間のグラフ */
 .dlog h3{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 6px;font:700 18px/1.4 var(--mincho)}
 .dlog h4{margin:12px 0 4px;font:500 13px/1.4 var(--sans);color:var(--sub)}

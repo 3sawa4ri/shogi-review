@@ -18,7 +18,7 @@ export async function renderWeek(root) {
     <h2>この7日</h2>
     <p>今日のタスク ${todays.filter(t => t.doneAt).length}/${todays.length}${focusMin ? `・集中 ${fmtDur(focusMin * 60000)}` : ''}</p>
     ${daily.length ? `<ul class="tl">${daily.map(t => { const r = dailyRate(t, days, key, 7); return `<li class="hrow"><span>${esc(t.title)}</span><span class="sub">${r.total ? `${r.total}日中${r.done}日` : 'これから'}</span></li>`; }).join('')}</ul>` : ''}
-    ${week.some(d => d.note) ? `<details class="fold"><summary>ひとことを読み返す</summary>${week.filter(d => d.note).map(d => `<p class="dnote"><span class="sub">${dayLabel(d.id)}</span><br>${esc(d.note)}</p>`).join('')}</details>` : ''}
+    ${week.some(d => d.note) ? `<details class="fold"><summary>ジャーナリングを読み返す</summary>${week.filter(d => d.note).map(d => `<p class="dnote"><span class="sub">${dayLabel(d.id)}</span><br>${esc(d.note)}</p>`).join('')}</details>` : ''}
     <h2>止まっているプロジェクト <span class="sub">${stale.length ? `あと${stale.length}件` : ''}</span></h2>
     ${x ? `<div class="card weekcard" data-id="${esc(x.id)}"><strong>${esc(x.title)}</strong> <span class="sub">${x.pct || 0}%・${ago(x)}日動いていません</span>
       ${nextSub(x) ? `<p>次の一歩: ${esc(nextSub(x).title)}</p>` : ''}

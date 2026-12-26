@@ -260,7 +260,7 @@ a.b.linkb{display:inline-flex;align-items:center;min-height:36px;padding:0 12px;
 .daycard{padding:14px;border-radius:14px;background:linear-gradient(135deg,#261b2e 55%,#433042);color:#f3e9da;box-shadow:inset 0 -4px 0 var(--moss);margin:6px 0 4px}
 .daycard .sub,.daycard .note{color:#d3c6bf}
 .daycard .hello{margin:0 0 10px;font:700 18px/1.5 var(--mincho)}
-.daycard .timerow{display:flex;align-items:center;gap:10px;margin:0 0 8px}.daycard .timerow>span{min-width:2.5em;font-size:14px;color:#d3c6bf}
+.daycard .timerow{display:flex;align-items:center;gap:10px;margin:0 0 8px}.daycard .timerow>span:first-child{min-width:4em;font-size:14px;color:#d3c6bf}
 .daycard .bedpick{display:inline-flex;gap:6px}
 .daycard select{min-height:44px;padding:6px 8px;border:1px solid #6a5a62;border-radius:8px;background:#1b1423;color:#f3e9da;font-size:18px;color-scheme:dark}
 .daycard input[type=time]{min-height:44px;padding:6px 10px;border:1px solid #6a5a62;border-radius:8px;background:#1b1423;color:#f3e9da;font-size:20px;color-scheme:dark}
@@ -311,8 +311,31 @@ textarea.prose{font:15px/1.6 var(--sans)}
 .pbar{position:relative;flex:none;width:110px;height:22px;border-radius:6px;background:var(--soft);overflow:hidden}
 .pbar i{position:absolute;left:0;top:0;bottom:0;background:var(--acc)}
 .pbar b{position:relative;display:block;text-align:center;font:700 13px/22px var(--sans);mix-blend-mode:difference;color:#fff}
-details.dayrow{border-bottom:1px solid var(--line);padding:8px 2px}
-details.dayrow summary{cursor:pointer;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;min-height:36px}
-details.dayrow p{margin:6px 0;font-size:14px}
-details.dayrow .dnote{white-space:pre-wrap;padding:6px 10px;border-left:3px solid var(--acc);background:var(--soft);border-radius:0 6px 6px 0}
+.dnote{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0;padding:6px 10px;border-left:3px solid var(--acc);background:var(--soft);border-radius:0 6px 6px 0;font-size:15px}
+/* ジャーナリングを読む画面 */
+.dnote.clamp{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;overflow:hidden;padding-bottom:0;border-bottom:6px solid var(--soft)}
+.dlog textarea{field-sizing:content;max-height:40vh}
+.reader{max-width:680px}.reader .rbar{display:flex;justify-content:space-between;gap:8px}
+.reader article{padding:28px 4px 36px}.reader h1{font-size:clamp(26px,7vw,36px)}
+.reader article>p{margin:0 0 1.5em;font-size:17px;line-height:2.05;white-space:pre-wrap;overflow-wrap:anywhere;line-break:strict}
+.reader article>p.sub,.reader article>p.note{margin:0;font-size:14px;line-height:1.6}.reader article>p.rlen{margin:6px 0 28px;padding-bottom:16px;border-bottom:1px solid var(--line)}
+.reader aside{margin-top:36px;padding:14px 16px;border-radius:12px;background:var(--soft)}.reader aside p{margin:2px 0 10px;white-space:pre-wrap;overflow-wrap:anywhere}
+.reader textarea{margin-top:16px;min-height:55vh;font-size:17px;line-height:2.05;field-sizing:content}
+.rnav{display:grid;grid-template-columns:1fr 1fr;gap:10px;border-top:1px solid var(--line);padding-top:14px}.rnav a{padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);text-decoration:none}.rnav .next{text-align:right}
+/* 振り返り: 一日ごとのカードと睡眠時間のグラフ */
+.dlog h3{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 6px;font:700 18px/1.4 var(--mincho)}
+.dlog h4{margin:12px 0 4px;font:500 13px/1.4 var(--sans);color:var(--sub)}
+.dlog p{margin:6px 0;font-size:14px}.dlog p.dnote{font-size:15px}
+.dlog .rate{font:500 15px/1 var(--sans);color:var(--sub);font-variant-numeric:tabular-nums}.dlog .rate strong{font:800 24px/1 var(--mincho);color:var(--acc)}
+.dlog .ttag{font:500 11px/1.6 var(--sans);padding:0 6px;border-radius:8px;background:var(--soft);color:var(--sub);display:inline-block;vertical-align:1px}.dlog .ttag.on{background:var(--acc);color:var(--card)}
+.dlog .dt{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-top:8px}
+.dtimes{display:flex;flex-wrap:wrap;gap:4px 20px;margin:0}.dtimes dt{font-size:12px;color:var(--sub)}.dtimes dd{margin:0;font-weight:700;font-variant-numeric:tabular-nums}
+.dlog .tform{width:100%}.dlog .timerow{display:flex;align-items:center;gap:10px;margin:0 0 8px}.dlog .bedpick{display:inline-flex;gap:6px}
+ul.plan{list-style:none;margin:0;padding:0}ul.plan li{display:flex;gap:8px;padding:3px 0}
+ul.plan .mk{flex:none;width:1.2em;text-align:center;font-weight:700;color:var(--sub)}ul.plan li.done .mk{color:var(--acc)}ul.plan li.dropped .tt{color:var(--sub);text-decoration:line-through}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.slg svg{display:block;width:100%;max-width:640px;height:auto;margin:6px auto 0;cursor:pointer;touch-action:manipulation}
+.slg text{font:11px var(--sans);fill:var(--sub);font-variant-numeric:tabular-nums}
+.slg .gl{stroke:var(--line);stroke-width:1}.slg .av{stroke:var(--ink);stroke-width:1.5;stroke-dasharray:5 4}
+.slg .bar{fill:var(--acc)}.slg .bar.pl{fill-opacity:.45}.slg .bar.on{stroke:var(--ink);stroke-width:1.5}
 @media(max-width:360px){.hrow .dots{grid-template-columns:repeat(14,7px);gap:2px}.hrow .dots i{width:7px;height:7px}nav.tabs a{font-size:11px}}

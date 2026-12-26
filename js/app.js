@@ -53,7 +53,8 @@ async function route(fade = false) {
   const q = new URLSearchParams(qs || '');
   const [name, arg] = path.split('/');
   document.querySelectorAll('nav.tabs a').forEach(a => {
-    const on = a.dataset.tab === ({ edit: 'inbox', new: 'inbox', kifu: 'inbox', p: 'list', mind: 'list' }[name] || name);
+    const tab = name === 'tasks' && ['log', 'habits', 'week', 'read'].includes(arg) ? 'log' : { edit: 'inbox', new: 'inbox', kifu: 'inbox', p: 'list', mind: 'list', review: 'home' }[name] || name;
+    const on = a.dataset.tab === tab;
     a.classList.toggle('on', on);
     // 読み上げ機能向けに、今いる画面のタブを伝える
     if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
@@ -77,7 +78,7 @@ async function drawScreen(name, arg, q) {
     else if (name === 'settings') { await renderSettings(); if (arg === 'human') main.querySelector('#human').scrollIntoView(); }
     else if (name === 'mind') await renderMind(main, arg, q);
     else if (name === 'kifu') cleanup = await renderKifu(main);
-    else if (name === 'tasks') cleanup = await renderTasks(main, arg);
+    else if (name === 'tasks') cleanup = await renderTasks(main, arg, q);
     else await renderHome();
   } catch (e) {
     console.error(e);
@@ -708,7 +709,7 @@ async function boot() {
     if (kind === 'synced') {
       updateBadge(); backupSoon();
       const h = location.hash || '#home';
-      if (h === '#home' || h.startsWith('#list') || h.startsWith('#tasks')) { if (!typing()) route(); }
+      if (h === '#home' || h.startsWith('#list') || (h.startsWith('#tasks') && !h.startsWith('#tasks/read'))) { if (!typing() && !main.querySelector('.tform')) route(); }
     }
   });
   const shared = await takeShared();

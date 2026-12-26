@@ -47,7 +47,7 @@ export async function renderProblem(root, id, { review = null } = {}) {
     </div></div>`;
   const $ = s => root.querySelector(s);
   const view = new BoardView($('#stage'));
-  let pos, node, practice = false, recorded = false, done = false, busy = false, timer = null, vis = null, learned = false, work = null;
+  let pos, node, practice = false, recorded = false, done = false, busy = false, timer = null, vis = null, learned = false, work = null, left = 0; // left: 続きを確かめていないところ（node が空）での残り手数
   let mode = ls.get('tq-mode', 'main'), alts = [];
   let revealed = false; // 候補手の表を出したか
   let study = null, studyTicket = 0; // 自由に検討しているときの {hist: [{pos, last}]}
@@ -128,7 +128,7 @@ export async function renderProblem(root, id, { review = null } = {}) {
         apply(m);
         if (!pos.isCheck()) { wrongMove(); return; }
         busy = true; say('この手でも詰むか確かめています…');
-        const rest = node[0] ? (node[0].d.length ? node[0].d[0].n + 1 : 1) : 1;
+        const rest = node[0] ? (node[0].d.length ? node[0].d[0].n + 1 : 1) : Math.max(1, left);
         const ply = Math.min(31, Math.max(rest + 6, 9)), after = pos, tk = ++replyTicket;
         const stale = () => tk !== replyTicket || pos !== after; // 待っている間に「やり直す」などをした
         let r = null;
@@ -136,16 +136,18 @@ export async function renderProblem(root, id, { review = null } = {}) {
         if (stale()) return;
         if (r && !r.timeout && !r.error) hit = { m: usi, j: before.moveJa(m), d: r.d };
         else {
-          // 時間内に確かめきれなかったとき（「詰まない」も、読みを打ち切った結果のことがある）は、まずつようら王に読ませ、詰みが見つかれば正解として続ける
+          // 時間切れか「ply手以内には詰まない」のとき（r が null なら読み切った結果）は、つようら王にも読ませ、もっと長い詰みが見つかれば正解として続ける
           let d = await engineMate(pos, m.to);
           if (stale()) return;
           if (!d) {
-            // それでも決まらなければ、詰将棋ソルバーで「ply手以内に詰むか詰まないか」を読み切ってから判定する
+            // それでも決まらなければ、時間を延ばして「ply手以内に詰むか詰まないか」を読み切ってから判定する
             const sec = (await getSettings()).tsumeDeepSec || 60;
-            say(`詰むかどうか読み切っています…（${ply}手以内の詰みを、最大${sec}秒）`);
-            let r2 = null;
-            try { r2 = await solveInWorker(pos.toSFEN(), ply, sec, { mode: 'defenseDeep', prevTo: m.to }); } catch (e) { r2 = { error: e.message }; }
-            if (stale()) return;
+            let r2 = r;
+            if (r) {
+              say(`詰むかどうか読み切っています…（${ply}手以内の詰みを、最大${sec}秒）`);
+              try { r2 = await solveInWorker(pos.toSFEN(), ply, sec, { mode: 'defense', prevTo: m.to }); } catch (e) { r2 = { error: e.message }; }
+              if (stale()) return;
+            }
             if (r2 === null) { busy = false; wrongMove(`（この手からは${ply}手以内に詰みません）`); return; }
             if (r2.timeout || r2.error) { busy = false; undecided(sec); return; }
             d = r2.d;
@@ -161,7 +163,7 @@ export async function renderProblem(root, id, { review = null } = {}) {
       const d = mode === 'random' ? hit.d[Math.floor(Math.random() * hit.d.length)] : hit.d[0];
       busy = true; say(alt ? '別の詰み手順です。これでも詰みます！' : '…', alt ? 'good' : '');
       setTimeout(() => {
-        apply(pos.findMove(d.m)); node = d.a; busy = false;
+        apply(pos.findMove(d.m)); node = d.a; left = d.n - 1; busy = false;
         say(`${alt ? '（別の詰み手順）' : ''}${d === hit.d[0] ? '' : '変化 '}${d.j}。続けてください`);
       }, alt ? 900 : 450);
       return;
@@ -481,7 +483,7 @@ export async function renderProblem(root, id, { review = null } = {}) {
     let nodes = work.tree, a = null;
     for (let k = 0; k < v.path.length; k++) {
       const mv = v.path[k];
-      if (k % 2 === 0) { a = nodes.find(x => x.m === mv); if (!a) return; } else { const d = a.d.find(x => x.m === mv); if (!d) return; nodes = d.a; }
+      if (k % 2 === 0) { a = nodes.find(x => x.m === mv); if (!a) return; } else { const d = a.d.find(x => x.m === mv); if (!d) return; nodes = d.a; left = d.n - 1; }
       apply(pos.findMove(mv));
     }
     node = nodes; practice = true; done = false; busy = false;

@@ -158,7 +158,7 @@ export async function classify(sfen, cfg = {}, onStep = () => {}) {
 // 見つかれば詰将棋の分類結果、見つからなければ {found: false}
 export async function findMate(sfen, cfg = {}) {
   const c = { ...DEFAULTS, ...cfg };
-  const t = await solveInWorker(sfen, 31, c.tsumeDeepSec, { mode: 'deep' });
+  const t = await solveInWorker(sfen, 31, c.tsumeDeepSec);
   if (t && !t.timeout && !t.error) {
     return { found: true, category: '詰将棋', reason: `王手の連続で${t.len}手で詰みます`, answer: { type: 'tree', ...t } };
   }

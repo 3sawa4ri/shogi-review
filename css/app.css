@@ -162,6 +162,12 @@ table.cands td.num{text-align:right;white-space:nowrap;font-variant-numeric:tabu
 table.human th:not(:first-child){text-align:right}
 table.human td:first-child small{margin-left:6px;font:700 11px var(--sans);color:var(--acc)}
 table.human td.num{width:19%;background:linear-gradient(var(--acc),var(--acc)) 6px calc(100% - 2px)/calc((100% - 12px)*var(--f)) 3px no-repeat}
+/* 振り飛車党プロの列があるとき（5列）: 列を細くし、「最善」は手の下に出す。振り飛車党プロの列は地の色を変える */
+table.human th.furi{line-height:1.3;white-space:nowrap}
+table.human th.furi,table.human td.furi{background-color:var(--soft)}
+table.human.five td,table.human.five th{padding-left:4px;padding-right:4px}
+table.human.five td.num{width:14.5%}
+table.human.five td:first-child small{display:block;margin:0}
 table.cands td.pv{font-family:var(--mincho);font-size:13px;color:var(--sub)}
 .mode{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px;font-size:13px;color:var(--sub)}
 dl.meta{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;margin:0;font-size:15px}

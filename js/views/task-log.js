@@ -11,7 +11,6 @@ import { takeLastRead } from './task-read.js';
 const PAGE = 14; // 一度に出す日数
 let shown = PAGE;
 let editing = ''; // 時刻を直している日
-let writing = ''; // ジャーナリングを書いている、前の日
 
 const segHTML = on => `<div class="chips seg"><a class="chip${on === 'log' ? ' on' : ''}" href="#tasks/log"${on === 'log' ? ' aria-current="page"' : ''}>一日ごと</a><a class="chip${on === 'habits' ? ' on' : ''}" href="#tasks/habits"${on === 'habits' ? ' aria-current="page"' : ''}>毎日・プロジェクト</a></div>`;
 const headHTML = on => `<header class="top"><h1>振り返り</h1><a class="b small linkb" href="#tasks/week">週の見直し</a></header>${segHTML(on)}`;
@@ -63,7 +62,6 @@ function dayHTML(k, today, tasks, days) {
       <div><dt>就寝${slept && !d.sleptAt ? '（予定）' : ''}</dt><dd>${slept ? bedHM(k, slept) : '—'}</dd></div>
       <div><dt>睡眠${s && s.planned ? '（予定から）' : ''}</dt><dd>${s ? fmtDur(s.ms) : '—'}</dd></div></dl>
       <button class="b tiny" data-times="${k}">${started ? '時刻を直す' : '時刻を入れる'}</button>`;
-  const write = isToday || writing === k;
   return `<section class="card dlog" data-day="${k}">
     <h3><span>${dayLabel(k)}${isToday ? ' <span class="ttag on">今日</span>' : ''}${d.work ? ' <span class="ttag">勤務</span>' : ''}</span>${plan.total ? `<span class="rate"><strong>${plan.done}</strong>/${plan.total}</span>` : ''}</h3>
     ${plan.total ? `<div class="sbar" aria-hidden="true"><i style="width:${Math.round(plan.done / plan.total * 100)}%"></i></div>` : ''}
@@ -74,8 +72,8 @@ function dayHTML(k, today, tasks, days) {
     ${moved.length ? `<p class="ex"><span class="sub">プロジェクト</span> ${moved.map(([t, v]) => `${esc(t.title)} ${v > 0 ? '+' : ''}${v}%`).join('、')}</p>` : ''}
     ${focus ? `<p class="ex"><span class="sub">集中</span> ${focus}</p>` : ''}
     <h4>ジャーナリング</h4>
-    ${write ? `<textarea class="prose" data-long data-note="${k}" aria-label="${dayLabel(k)}のジャーナリング" placeholder="何に没頭できたか、どこで流されたか、明日はどうするか">${esc(d.note || '')}</textarea><p class="note" aria-live="polite"></p>${moreHTML(k)}`
-      : `${d.note ? `<p class="dnote clamp" data-long>${esc(d.note)}</p>${moreHTML(k)}` : ''}<button class="b tiny" data-write="${k}">${d.note ? '直す' : '書く'}</button>`}
+    ${isToday ? `<textarea class="prose" data-long data-note="${k}" aria-label="${dayLabel(k)}のジャーナリング" placeholder="何に没頭できたか、どこで流されたか、明日はどうするか">${esc(d.note || '')}</textarea><p class="note" aria-live="polite"></p>${moreHTML(k)}<button class="b tiny" data-write="${k}">大きな画面で書く</button>`
+      : `${d.note ? `<p class="dnote clamp" data-long>${esc(d.note)}</p>${moreHTML(k)}` : ''}<button class="b tiny" data-write="${k}">${d.note ? '編集する' : '書く'}</button>`}
     ${d.question ? `<p class="dnote"><span class="sub">明日の自分への問い</span><br>${esc(d.question)}${d.answer ? `<br><span class="sub">次の日の答え</span><br>${esc(d.answer)}` : ''}</p>` : ''}
   </section>`;
 }
@@ -133,7 +131,7 @@ function bindLog(el, again) {
     if (b.dataset.times) { editing = b.dataset.times; again(); return; }
     if (b.dataset.tcancel) { editing = ''; again(); return; }
     if (b.dataset.tsave) { if (await saveTimes(b.dataset.tsave)) { editing = ''; toast('時刻を記録しました'); again(); } return; }
-    if (b.dataset.write) { writing = b.dataset.write; await again(); const t = document.querySelector(`[data-note="${writing}"]`); if (t) t.focus({ preventScroll: true }); }
+    if (b.dataset.write) goto(`#tasks/read?d=${b.dataset.write}&edit=1`);
   });
   // 欄に収まらない文章にだけ「続きを読む」を出す（画面の幅が変わったときと、書き足したときも確かめる）
   const check = t => { const b = t.closest('.dlog').querySelector('[data-read]'); if (b) b.classList.toggle('hidden', t.scrollHeight <= t.clientHeight + 2); };

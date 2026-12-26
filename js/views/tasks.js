@@ -48,7 +48,7 @@ export function bindHomeTask(root) {
 }
 
 export async function renderTasks(root, arg, q) {
-  if (arg === 'read') return renderRead(root, q.get('d') || '');
+  if (arg === 'read') return renderRead(root, q.get('d') || '', q.get('edit') === '1');
   if (arg === 'log') return renderLog(root);
   if (arg === 'habits') return renderHabits(root);
   if (arg === 'focus') return renderFocus(root);

@@ -1,6 +1,6 @@
-// ジャーナリングを読む画面（#tasks/read?d=日）。文章だけを広く出し、前後の日へめくれる
+// ジャーナリングを読む画面（#tasks/read?d=日。edit=1 を付けると編集から始める）。文章だけを広く出し、前後の日へめくれる
 import { esc, goto } from '../util.js';
-import { loadDays, updateDay, dayLabel } from '../tasks.js';
+import { loadDays, getDay, updateDay, activeDayKey, dayLabel } from '../tasks.js';
 
 let last = ''; // 最後に読んでいた日（一覧へ戻ったとき、その日のカードを出す）
 export function takeLastRead() { const k = last; last = ''; return k; }
@@ -11,17 +11,18 @@ export function paragraphs(text) {
 }
 
 export async function renderRead(root, key, edit = false) {
-  const days = (await loadDays()).filter(d => (d.note || '').trim() || d.id === key).sort((a, b) => (a.id < b.id ? -1 : 1));
-  const i = days.findIndex(d => d.id === key), d = days[i];
-  if (!d) { goto('#tasks/log'); return; }
+  // 記録のない日でも、これまでの日なら書き始められる
+  if (!/^\d{4}-\d\d-\d\d$/.test(key) || key > await activeDayKey()) { goto('#tasks/log'); return; }
+  const cur = await getDay(key), days = [...(await loadDays()).filter(d => (d.note || '').trim() && d.id !== key), cur].sort((a, b) => (a.id < b.id ? -1 : 1));
+  const d = cur, i = days.indexOf(cur);
   last = key;
   const note = d.note || '', link = (x, label, cls) => (x ? `<a class="${cls}" href="#tasks/read?d=${x.id}"><span class="sub">${label}</span><br>${dayLabel(x.id)}</a>` : '<span></span>');
   root.innerHTML = `<div class="wrap reader">
-    <div class="rbar"><a class="b small linkb" href="#tasks/log">‹ 一覧へ</a><button class="b small" id="rEdit">${edit ? '読む' : '直す'}</button></div>
+    <div class="rbar"><a class="b small linkb" href="#tasks/log">‹ 一覧へ</a><button class="b small" id="rEdit">${edit ? '読む' : '編集する'}</button></div>
     <article>
       <p class="sub">${key.slice(0, 4)}年</p>
       <h1>${dayLabel(key)}</h1>
-      ${edit ? `<textarea class="prose" id="rText" aria-label="${dayLabel(key)}のジャーナリング">${esc(note)}</textarea><p class="note" id="rMsg" aria-live="polite"></p>`
+      ${edit ? `<textarea class="prose" id="rText" aria-label="${dayLabel(key)}のジャーナリング" placeholder="何に没頭できたか、どこで流されたか、明日はどうするか">${esc(note)}</textarea><p class="note" id="rMsg" aria-live="polite"></p>`
         : `<p class="sub rlen">${[...note.replace(/\s/g, '')].length}字</p>${paragraphs(note).map(p => `<p>${esc(p)}</p>`).join('')}`}
       ${!edit && d.question ? `<aside><span class="sub">明日の自分への問い</span><p>${esc(d.question)}</p>${d.answer ? `<span class="sub">次の日の答え</span><p>${esc(d.answer)}</p>` : ''}</aside>` : ''}
     </article>

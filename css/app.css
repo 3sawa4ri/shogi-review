@@ -320,7 +320,7 @@ textarea.prose{font:15px/1.6 var(--sans)}
 .reader article>p{margin:0 0 1.5em;font-size:17px;line-height:2.05;white-space:pre-wrap;overflow-wrap:anywhere;line-break:strict}
 .reader article>p.sub,.reader article>p.note{margin:0;font-size:14px;line-height:1.6}.reader article>p.rlen{margin:6px 0 28px;padding-bottom:16px;border-bottom:1px solid var(--line)}
 .reader aside{margin-top:36px;padding:14px 16px;border-radius:12px;background:var(--soft)}.reader aside p{margin:2px 0 10px;white-space:pre-wrap;overflow-wrap:anywhere}
-.reader textarea{margin-top:16px;min-height:55vh;font-size:17px;line-height:1.9;field-sizing:content}
+.reader textarea{margin-top:16px;min-height:55vh;font-size:17px;line-height:2.05;field-sizing:content}
 .rnav{display:grid;grid-template-columns:1fr 1fr;gap:10px;border-top:1px solid var(--line);padding-top:14px}.rnav a{padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);text-decoration:none}.rnav .next{text-align:right}
 /* 振り返り: 一日ごとのカードと睡眠時間のグラフ */
 .dlog h3{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 6px;font:700 18px/1.4 var(--mincho)}

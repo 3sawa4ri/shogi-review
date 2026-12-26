@@ -243,6 +243,11 @@ ok('同期: タスクは新しいほう、進み具合の記録は両方、消�
   ok('推定選択率: 行列計算（kernel.wasm）', good);
   const rows = pickRows({ moves: ['a', 'b', 'c', 'd', 'e'], probs: [[.5, .3, .1, .06, .04], [.2, .4, .1, .25, .05]] }, ['e', 'z']);
   ok('推定選択率: 表に出す手（どれかの上位3手とエンジンの候補手、強いほうの高い順）', rows.map(r => r.move).join('') === 'bdace');
+  const five = pickRows({ moves: ['a', 'b', 'c', 'd'], cols: ['R2000', 'R2800', '振り飛車党プロ'], probs: [[.5, .3, .15, .05], [.4, .5, .08, .02], [.1, .2, .1, .6]] });
+  ok('推定選択率: 振り飛車党プロの上位手も出し、並びは R2800 の順', five.map(r => r.move).join('') === 'bacd' && five[3].p[2] === .6);
+  const { readModelFile } = await import('../js/human/file.js');
+  const err = await readModelFile(new Blob(['ちがうファイル'])).then(() => '', e => e.message);
+  ok('推定選択率: 形の違うファイルは受け付けない', err.includes('モデルのファイルではない'));
 }
 
 console.log(fails ? `\n不合格: ${fails}項目。直してからもう一度実行してください。` : '\n合格: すべてOKです。');

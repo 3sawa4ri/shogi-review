@@ -17,7 +17,7 @@ import { inApp, APP_KIND, canUpdateApp, checkAppUpdate, installAppUpdate, saveFi
 import { renderTasks, homeTaskCard, bindHomeTask } from './views/tasks.js';
 import { loadTasks, saveTasks, loadDays, saveDays } from './tasks.js';
 import { startNotify } from './notify.js';
-import { hasModel, importModel, fetchModel, canFetchModel, removeModel, MODEL_URL } from './human.js';
+import { installedModels, importModel, fetchModel, canFetchModel, removeModel, MODEL_URL } from './human.js';
 import { syncNow, startSync, getSyncConfig, setSyncConfig, clearSyncConfig, restoreSyncConfig, syncState, testRepo } from './sync.js';
 
 const main = document.getElementById('main');
@@ -421,12 +421,17 @@ async function renderSettings() {
 
 // 推定選択率のモデルの欄（設定画面）
 async function humanHTML() {
-  const on = await hasModel();
-  const pick = label => `<label class="b small"><input type="file" id="huFile" accept=".safetensors,application/octet-stream" hidden>${label}</label>`;
-  return `<p class="sub">その強さの人がどの手を選びそうかを、R2000・2300・2600・2800 別に出します。答えの「候補手」の下と「自由に検討」で見られます。モデルは <a href="https://github.com/nyoki-mtl/shogi-human-policy" target="_blank" rel="noopener">shogi-human-policy</a>（nyoki-mtl）v0.1.1。計算はこの端末の中だけで行います。</p>
-    ${on ? '<p class="sub">モデル: <strong>取り込み済み</strong></p><div class="btns"><button class="b small danger" id="huDel">モデルを消す</button></div>'
-      : canFetchModel ? `<div class="btns"><button class="b small pri" id="huGet">モデルを取り込む（約59MB）</button>${pick('ファイルから取り込む')}</div>`
-        : `<p class="sub">1. <a href="${MODEL_URL}">モデルをダウンロード</a>（約59MB）　2. 下のボタンで、そのファイル（policy.safetensors）を選ぶ</p><div class="btns">${pick('ファイルから取り込む')}</div>`}
+  const has = await installedModels();
+  const pick = (kind, label) => `<label class="b small"><input type="file" data-hu="${kind}" accept=".safetensors,.zip,application/zip,application/octet-stream" hidden>${label}</label>`;
+  const inst = kind => `<p class="sub">モデル: <strong>取り込み済み${has[kind].version ? `（${esc(has[kind].version)}）` : ''}</strong></p><div class="btns"><button class="b small danger" data-hudel="${kind}">モデルを消す</button>${kind === 'furi' ? pick(kind, '新しい版に入れ替える') : ''}</div>`;
+  return `<p class="sub">人がどの手を選びそうかを出します。答えの「候補手」の下と「自由に検討」で見られます。計算はこの端末の中だけで行います。</p>
+    <h3>レーティング別（R2000・2300・2600・2800）</h3>
+    <p class="sub">モデルは <a href="https://github.com/nyoki-mtl/shogi-human-policy" target="_blank" rel="noopener">shogi-human-policy</a>（nyoki-mtl）v0.1.1。</p>
+    ${has.base ? inst('base')
+      : canFetchModel ? `<div class="btns"><button class="b small pri" id="huGet">モデルを取り込む（約59MB）</button>${pick('base', 'ファイルから取り込む')}</div>`
+        : `<p class="sub">1. <a href="${MODEL_URL}">モデルをダウンロード</a>（約59MB）　2. 下のボタンで、そのファイル（policy.safetensors）を選ぶ</p><div class="btns">${pick('base', 'ファイルから取り込む')}</div>`}
+    <h3>振り飛車党プロ</h3>
+    ${has.furi ? inst('furi') : `<p class="sub">追加学習したモデル（furibisha-policy の zip）を、そのまま選んでください。</p><div class="btns">${pick('furi', 'ファイルから取り込む')}</div>`}
     <p class="note" id="huMsg" aria-live="polite"></p>`;
 }
 
@@ -434,17 +439,20 @@ async function humanHTML() {
 function bindHuman() {
   const $ = x => main.querySelector(x);
   const say = t => { const m = $('#huMsg'); if (m) m.textContent = t; };
+  const redraw = async () => { if (!$('#huMsg')) return; const y = scrollY; await renderSettings(); scrollTo(0, y); };
   const run = async (btn, job) => {
     if (btn) btn.disabled = true;
-    try { await job(); toast('モデルを取り込みました'); if ($('#huMsg')) renderSettings(); }
+    try { await job(); toast('モデルを取り込みました'); await redraw(); }
     catch (e) { say('取り込めませんでした: ' + (e.message || e)); if (btn) btn.disabled = false; }
   };
   if ($('#huGet')) $('#huGet').addEventListener('click', e => run(e.target, () => { say('ダウンロードしています…'); return fetchModel(p => say(p < 100 ? `ダウンロードしています…（${p}%）` : '保存しています…')); }));
-  if ($('#huFile')) $('#huFile').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) run(null, () => { say('確かめて保存しています…'); return importModel(f); }); });
-  let arm = 0;
-  if ($('#huDel')) $('#huDel').addEventListener('click', async e => {
-    if (!arm || Date.now() - arm > 4000) { arm = Date.now(); e.target.textContent = 'もう一度押すと消します'; return; }
-    await removeModel(); toast('モデルを消しました'); renderSettings();
+  main.querySelectorAll('[data-hu]').forEach(el => el.addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) run(null, () => { say('確かめて保存しています…'); return importModel(el.dataset.hu, f); }); }));
+  main.querySelectorAll('[data-hudel]').forEach(b => {
+    let arm = 0;
+    b.addEventListener('click', async () => {
+      if (!arm || Date.now() - arm > 4000) { arm = Date.now(); b.textContent = 'もう一度押すと消します'; return; }
+      await removeModel(b.dataset.hudel); toast('モデルを消しました'); await redraw();
+    });
   });
 }
 

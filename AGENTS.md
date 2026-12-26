@@ -40,7 +40,7 @@
 | js/recognize/img.js | 画像処理の部品（射影変換、色、連結成分など） |
 | js/store.js / js/srs.js / js/util.js | 端末内の保存（IndexedDB）、復習の間隔、小物 |
 | js/kifu.js / js/views/kifu.js | 棋譜（KIF / CSA）の読み込みと KIF の書き出し、棋譜から問題をつくる画面 |
-| js/human.js / js/human/ | 人間の推定選択率（モデルの取り込み、別スレッドでの計算、レーティング別の表） |
+| js/human.js / js/human/ | 人間の推定選択率（モデルの取り込み、別スレッドでの計算、レーティング別と振り飛車党プロの表） |
 | js/sync.js | 端末どうしの同期（GitHub の非公開リポジトリの JSON 1つと合わせる） |
 | js/tasks.js / js/notify.js / js/views/tasks.js | タスク管理（データと計算、通知、画面 #tasks） |
 | js/views/task-focus.js / js/views/task-week.js / js/ui/dragsort.js | 集中の画面（#tasks/focus）、週の見直し（#tasks/week）、長押しの並べ替え |

@@ -29,7 +29,8 @@ for (const f of jsFiles) {
 ok(`JSの文法（${jsFiles.length}ファイル）`, !syntaxBad.length, syntaxBad.join(' / '));
 
 const { Position, toUSI } = await import('../js/shogi.js');
-const { solve, solveDefense, solveDefenseDeep } = await import('../js/tsume.js');
+const { ready, solve, solveDefense } = await import('../js/tsume.js');
+await ready(fs.readFileSync(path.join(root, 'js/tsume-core.wasm')));
 
 // 2. 合法手の生成（python-shogi の結果 4000局面と一致するか）
 const cases = JSON.parse(fs.readFileSync(path.join(root, 'test/cases.json'), 'utf8'));
@@ -61,12 +62,12 @@ for (const m of ['P*5c', '5b5c', 'B*3a']) p = p.play(p.findMove(m));
 const alt = solveDefense(p.toSFEN(), 15, 8);
 ok('別の詰み手順の判定（▲3一角）', alt && !alt.timeout && alt.d.length > 0);
 {
-  // 時間切れのあとの読み切り: 詰む手は詰む、詰まない王手は「詰まない」と決めきる
-  const deep = solveDefenseDeep(p.toSFEN(), 9, 20);
+  // 読み切り: 詰む手は詰む、詰まない王手は「詰まない」と決めきる
+  const deep = solveDefense(p.toSFEN(), 9, 20);
   ok('別の詰み手順の読み切り（▲3一角は詰む）', deep && !deep.timeout && deep.d.length > 0 && deep.len === alt.len, deep ? JSON.stringify({ len: deep.len, t: deep.timeout }) : '詰まないと判定');
   let w = Position.fromSFEN(q1);
   w = w.play(w.findMove('5d4b+'));
-  const nd = solveDefenseDeep(w.toSFEN(), 11, 20);
+  const nd = solveDefense(w.toSFEN(), 11, 20);
   ok('別の詰み手順の読み切り（▲4二桂成は11手以内に詰まない）', w.isCheck() && nd === null, nd && nd.timeout ? '時間切れ' : '');
 }
 {
@@ -91,6 +92,21 @@ ok('取り返される合駒は無駄合にしない', solve('3lkl3/1G7/9/9/2B5R
   for (const m of long.solution) q = q.play(q.findMove(m));
   const d = solveDefense(q.toSFEN(), 9, 8);
   ok('無駄合しかない局面は詰み（応手を出さない）', d && d.len === 0 && d.d.length === 0);
+}
+
+{
+  // 後手が攻め方でも（盤を180度回した同じ局面で）同じ手数になる
+  const f = Position.fromSFEN(q1), g = new Position();
+  for (let i = 0; i < 81; i++) g.board[i] = -f.board[80 - i];
+  g.hands = [f.hands[1], f.hands[0]]; g.turn = 1;
+  const x = solve(g.toSFEN(), 9, 20);
+  ok('後手が攻め方の詰将棋', x && x.len === 5 && x.answerJa.startsWith('△'), x ? x.answerJa : '解けない');
+}
+{
+  // 答えの木の指し手がすべて合法で、本手順の最後が詰みになっているか。長い詰みは制限時間が短くても木ができる
+  const s = '9/2+R2s3/+B8/6k2/9/9/7+R1/4+P4/2s2K3 b RNbl 1', t = solve(s, 31, 2);
+  const legal = (q, nodes) => nodes.every(a => { const m = q.findMove(a.m); if (!m) return false; const r = q.play(m); return r.isCheck() && a.d.every(d => { const y = r.findMove(d.m); return y && d.n % 2 === 0 && legal(r.play(y), d.a); }); });
+  ok('答えの木の指し手がすべて合法（7手詰）', t && t.len === 7 && legal(Position.fromSFEN(s), t.tree), t ? (t.timeout ? '時間切れ' : t.answerJa) : '解けない');
 }
 
 // 5. 勝ち／逆転のビジョン（分類と、対局中の判定・応手の選び方）

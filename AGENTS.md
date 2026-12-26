@@ -31,7 +31,7 @@
 | js/ui/evalgraph.js | ビジョンの対局後の評価値グラフ、指し手の一覧、KIF のコピー |
 | js/ui/fade.js | 画面の切り替えと「正解！」などの表示のフェード |
 | js/shogi.js | 将棋のルール（合法手、SFEN、BOD、日本語の棋譜） |
-| js/tsume.js / js/tsume-worker.js | 詰将棋ソルバー（変化つきの手順の木） |
+| js/tsume.js / js/tsume-worker.js / js/tsume-core.wasm | 詰将棋ソルバー（変化つきの手順の木）。読みの中心は tools/tsume-core.c を WebAssembly にしたもの |
 | js/classify.js | エンジンの解析結果から8種類に分類 |
 | js/vision.js | 勝ち／逆転のビジョン（分類の条件、つようら王の応手の選び方、正解・不正解の判定） |
 | js/engine.js | エンジン（WASM）との USI のやりとり |

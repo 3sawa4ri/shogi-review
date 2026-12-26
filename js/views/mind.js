@@ -55,7 +55,7 @@ async function renderEdit(root, id, pid) {
   root.innerHTML = `<div class="wrap">
     <header class="top"><h1>${cur ? '言葉を直す' : '言葉を追加'}</h1></header>
     <div class="field"><label for="qt">言葉</label><textarea id="qt" style="font:700 17px/1.6 var(--mincho)" placeholder="例: 自分の手を信じる">${esc(q.text)}</textarea></div>
-    <div class="field"><label for="qa">著者名</label><input type="text" id="qa" list="qaList" value="${esc(q.author)}" placeholder="例: 羽生善治" autocomplete="off">${opts('qaList', usedValues(list, 'author'))}</div>
+    <div class="field"><label for="qa">著者名（自動でタグにもなります）</label><input type="text" id="qa" list="qaList" value="${esc(q.author)}" placeholder="例: 羽生善治" autocomplete="off">${opts('qaList', usedValues(list, 'author'))}</div>
     <div class="field"><label for="qb">書名・媒体名（『』や「」は必要なら自分で付けます）</label><input type="text" id="qb" list="qbList" value="${esc(q.book)}" placeholder="例: 『決断力』、Twitter" autocomplete="off">${opts('qbList', usedValues(list, 'book'))}</div>
     <div class="field"><label for="qs">出典メモ（ページ・対局・場面など）</label><input type="text" id="qs" list="qsList" value="${esc(q.source)}" placeholder="例: p.12" autocomplete="off">${opts('qsList', usedValues(list, 'source'))}</div>
     <div class="btns"><button class="b small" id="cpSrc">出典をコピー</button><span class="sub" id="srcPrev" style="align-self:center;min-width:0;overflow-wrap:anywhere"></span></div>
@@ -91,18 +91,38 @@ async function renderEdit(root, id, pid) {
   });
   toggle($('#cats'), 'data-c');
   toggle($('#tags'), 'data-t');
-  // 新しいタグを足す（すでにあれば選んだ状態にする）
+  const findTag = t => [...root.querySelectorAll('#tags [data-t]')].find(b => b.dataset.t === t);
+  // タグを選んだ状態にする（まだなければ足す）
+  const selectTag = v => {
+    const old = findTag(v);
+    if (old) { old.classList.add('on'); old.setAttribute('aria-pressed', 'true'); }
+    else $('#tags').insertAdjacentHTML('afterbegin', tagChip(v, true));
+  };
+  // 入力欄のタグを足す
   const addTag = () => {
     const v = $('#tagIn').value.trim();
     if (!v) return;
-    const old = [...root.querySelectorAll('#tags [data-t]')].find(b => b.dataset.t === v);
-    if (old) { old.classList.add('on'); old.setAttribute('aria-pressed', 'true'); }
-    else $('#tags').insertAdjacentHTML('afterbegin', tagChip(v, true));
+    selectTag(v);
     $('#tagIn').value = '';
   };
+  // 著者名を入れたり直したりしたら、その名前をタグにする（前の著者名のタグは外す。自分で外したタグは付け直さない）
+  let author = q.author.trim(), authorTag = q.tags.includes(author) ? author : '';
+  const tagAuthor = () => {
+    const v = $('#qa').value.trim();
+    if (v === author) return;
+    const old = authorTag && findTag(authorTag);
+    if (old) {
+      if (tags.includes(authorTag)) { old.classList.remove('on'); old.setAttribute('aria-pressed', 'false'); } else old.remove();
+    }
+    author = v; authorTag = '';
+    if (!v || findTag(v)?.classList.contains('on')) return;
+    selectTag(v); authorTag = v;
+  };
+  $('#qa').addEventListener('change', tagAuthor);
   $('#tagAdd').addEventListener('click', addTag);
   $('#tagIn').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addTag(); } });
   $('#save').addEventListener('click', async () => {
+    tagAuthor();
     addTag(); // 入力欄に残ったタグも足す
     const text = $('#qt').value.trim();
     if (!text) { toast('言葉を入力してください'); return; }

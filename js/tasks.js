@@ -4,10 +4,13 @@
 //             subs: プロジェクトのサブタスク [{id, title, doneAt, deleted, createdAt, updatedAt}]（配列の順が並び順。消したものは deleted で残し、同期で消えたことを伝える）
 //             link: サブタスクから「今日へ」送った今日のタスクにだけ付く {pid: プロジェクトのid, sid: サブタスクのid}
 //             est: 見積もりの分 / due: 締切 'YYYY-MM-DD' / cue: きっかけ（いつ・どこで） / carries: 「今日へ」などで繰り越した回数（どれも任意）
+//             was: 繰り越す前の日 ['YYYY-MM-DD']（今日のタスクだけ。振り返りで「その日に決めたこと」を出すため）
 //             skipWork: 毎日のタスクを勤務の日は休む / paused: 休ませているプロジェクト / reviewedAt: 週の見直しで「続ける」を選んだ日時
 //             kind: today（今日）/ daily（毎日）/ month（今月）/ year（今年）/ project（続けるもの。進み具合を％で）
 //             period: today は 'YYYY-MM-DD'（先の日付なら「やる日」を決めたもので、その日になると今日に出る）、month は 'YYYY-MM'、year は 'YYYY'（daily と project はなし）
 //   taskDays  1日の記録の配列 {id:'YYYY-MM-DD', wakeAt, bedAt, checks:{毎日のタスクのid: 日時}, note, updatedAt}
+//             bedAt は決めた就寝の時刻（予定）、sleptAt は実際に寝た時刻（次の日の始めか、振り返りで入れる。なければ bedAt で代える）
+//             note: ジャーナリング
 //             work: 勤務の日 / question・answer・answeredAt: 夜に書いた問いと、翌朝の答え / weekReviewAt: 週の見直しをした日時
 //             focus: 集中した記録 [{at: 始めた日時, min: 分, ref, title}]
 //   taskFocus いま集中しているもの（この端末だけ） {ref, title, startAt, min} または null
@@ -249,6 +252,60 @@ export function pctByDay(t, key, days) {
 // 前の日
 export function prevDay(key) { return dayKey(dayStart(key) - 12 * 3600000); }
 
+// ------------------------------------------------------------ 振り返り
+
+// これより長い眠りは、間の記録が抜けたものとみなす
+export const SLEEP_MAX = 16 * 3600000;
+
+// 寝た時刻（入れていなければ、決めた就寝の時刻）
+export const sleptOf = d => (d && (d.sleptAt || d.bedAt)) || 0;
+
+// その日の起床の前の眠り {from, to, ms, planned: 寝た時刻が予定のままか}（記録が足りなければ null）
+export function sleepBefore(days, key) {
+  const d = days.find(x => x.id === key);
+  if (!d || !d.wakeAt) return null;
+  const p = days.filter(x => x.id < key && sleptOf(x)).sort((a, b) => (a.id < b.id ? 1 : -1))[0], from = sleptOf(p), ms = d.wakeAt - from;
+  return from && ms > 0 && ms <= SLEEP_MAX ? { from, to: d.wakeAt, ms, planned: !p.sleptAt } : null;
+}
+
+// 今日を始めるときに、寝た時刻をたずねる前の日（2日前まで。もう入れてあれば null）
+export function lastNight(days, key, now = Date.now()) {
+  const p = days.filter(d => d.id < key && d.id >= addDays(key, -2) && d.bedAt).sort((a, b) => (a.id < b.id ? 1 : -1))[0];
+  return p && !p.sleptAt && p.bedAt <= now ? p : null;
+}
+
+// その日に決めたタスクと、どこまでできたか {items: [{title, kind, state, from}], done, total}
+// state: done（できた）/ open（まだ・できなかった）/ carried（次の日へ繰り越した）/ dropped（やめた。数に入れない）
+export function dayPlan(tasks, days, key) {
+  const d = days.find(x => x.id === key), checks = (d && d.checks) || {}, dayOf = at => currentDayKey(days, at);
+  const items = [];
+  for (const t of sortTasks(tasks.filter(x => x.kind === 'today' || x.was))) {
+    const later = (t.was || []).includes(key) && !(t.kind === 'today' && t.period === key);
+    if (!later && !(t.kind === 'today' && t.period === key)) continue;
+    const p = t.link && tasks.find(x => x.id === t.link.pid);
+    items.push({ title: t.title, kind: 'today', state: later ? 'carried' : t.doneAt ? 'done' : t.dropped ? 'dropped' : 'open', from: p ? p.title : '' });
+  }
+  for (const t of sortTasks(tasks.filter(x => x.kind === 'daily'))) {
+    const on = !!checks[t.id];
+    if (!on && (!d || restsOn(t, d) || (t.createdAt && dayOf(t.createdAt) > key) || (t.endedAt && dayOf(t.endedAt) <= key))) continue;
+    items.push({ title: t.title, kind: 'daily', state: on ? 'done' : 'open', from: '' });
+  }
+  for (const id of Object.keys(checks)) if (!tasks.some(t => t.id === id)) items.push({ title: '（消したタスク）', kind: 'daily', state: 'done', from: '' });
+  const n = items.filter(x => x.state !== 'dropped');
+  return { items, done: n.filter(x => x.state === 'done').length, total: n.length };
+}
+
+// 振り返りに出す日（新しい順）: 記録のある日と、タスクを決めた日・終えた日。先の日は出さない
+export function logDays(tasks, days, today) {
+  const dayOf = at => currentDayKey(days, at), s = new Set([today, ...days.map(d => d.id)]);
+  for (const t of tasks) {
+    if (t.kind === 'today') s.add(t.period);
+    for (const k of t.was || []) s.add(k);
+    for (const at of [t.doneAt, ...(t.log || []).map(x => x.at), ...liveSubs(t).map(x => x.doneAt)]) if (at) s.add(dayOf(at));
+  }
+  return [...s].filter(k => k && k <= today).sort().reverse();
+}
+
 // ------------------------------------------------------------ 通知の予定
 
 // 集中を保つための声かけ（ジョッシュ・ウェイツキン『習得への情熱』の考え方から）
@@ -289,7 +346,7 @@ export function planNotifications({ day, tasks, cfg, now = Date.now(), focus = n
   remind.forEach((min, i) => {
     const at = day.bedAt - min * 60000;
     if (min) before.push(at);
-    if (!min) out.push({ id: 7199, at, title: '今日はここまで', body: '今日のひとことを残して、明日の自分へ渡しましょう。', ref: '' });
+    if (!min) out.push({ id: 7199, at, title: '今日はここまで', body: 'ジャーナリングを残して、明日の自分へ渡しましょう。', ref: '' });
     else if (at > now + 30000) out.push({ id: 7100 + i, at, title: `就寝まで あと${fmtDur(min * 60000)}`, body: restBody, ref: rest.length ? ref : '' });
   });
   if (cfg.check && day.wakeAt) {
@@ -413,12 +470,15 @@ export async function subToToday(pid, sid, key = dayKey()) {
   return n;
 }
 
+// 繰り越す前の日に、いまの日を足す
+const wasWith = t => [...new Set([...(t.was || []), t.period])].slice(-60);
+
 // タスクを今の区切り（か、決めた日）へ移す。前のやり残しなら、繰り越した回数を1つ増やす
 export async function carryTo(id, key, today = key) {
   const t = (await loadTasks()).find(x => x.id === id);
   if (!t) return null;
   const late = t.period < periodOf(t.kind, today);
-  return updateTask(id, { period: periodOf(t.kind, key), carries: (t.carries || 0) + (late ? 1 : 0) });
+  return updateTask(id, { period: periodOf(t.kind, key), carries: (t.carries || 0) + (late ? 1 : 0), ...(late && t.kind === 'today' ? { was: wasWith(t) } : {}) });
 }
 
 // 何度も繰り越したタスクを小さく割る: 最初の一歩を今日のタスクにする
@@ -433,7 +493,7 @@ export async function splitTask(id, text, key) {
     pid = parent.id;
     await editSubs(pid, subs => { const i = subs.findIndex(x => x.id === t.link.sid); subs.splice(i < 0 ? subs.length : i, 0, sub); return subs; });
     await updateTask(t.id, { dropped: true });
-  } else await updateTask(t.id, { kind: 'project', period: '', est: 0, carries: 0, link: null, subs: [sub], reviewedAt: now });
+  } else await updateTask(t.id, { kind: 'project', period: '', ...(t.kind === 'today' ? { was: wasWith(t) } : {}), est: 0, carries: 0, link: null, subs: [sub], reviewedAt: now });
   return subToToday(pid, sub.id, key);
 }
 

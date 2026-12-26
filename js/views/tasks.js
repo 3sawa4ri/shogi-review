@@ -1,14 +1,15 @@
-// タスク管理の画面（#tasks: 今日の流れ、#tasks/log: 振り返り、#tasks/focus: 集中、#tasks/week: 週の見直し）
+// タスク管理の画面（#tasks: 今日の流れ、#tasks/log と #tasks/habits: 振り返り、#tasks/focus: 集中、#tasks/week: 週の見直し）
 import { esc, toast, goto, ls } from '../util.js';
 import {
-  KINDS, REMIND_CHOICES, FOCUS_CHOICES, EST_CHOICES, CARRY_LIMIT, loadTasks, loadDays, getDay, updateDay, addTask, updateTask, deleteTask, restoreTask, setProgress, reorderTasks, moveInOrder, parseTags,
-  liveSubs, subRatio, nextSub, addSub, updateSub, removeSub, moveSub, reorderSubs, subToToday, carryTo, splitTask, completeRef, nextUp, planLoad, upcoming, dueSoon, restsOn, dailyRate, isStale, lastMoved, weekDue, openQuestion, getFocus,
-  getNotifyCfg, setNotifyCfg, isCurrent, leftovers, sortTasks, bedTimeAt, bedHM, activeDayKey, currentDayKey, fmtDur, dayLabel, pctByDay, prevDay, addDays, daysBetween,
+  REMIND_CHOICES, EST_CHOICES, CARRY_LIMIT, loadTasks, loadDays, getDay, updateDay, addTask, updateTask, deleteTask, restoreTask, setProgress, reorderTasks, moveInOrder, parseTags,
+  liveSubs, subRatio, nextSub, addSub, updateSub, removeSub, moveSub, reorderSubs, subToToday, carryTo, splitTask, completeRef, nextUp, planLoad, upcoming, dueSoon, restsOn, isStale, lastMoved, weekDue, lastNight, openQuestion, getFocus,
+  getNotifyCfg, setNotifyCfg, isCurrent, leftovers, sortTasks, bedTimeAt, bedHM, activeDayKey, fmtDur, dayLabel, pctByDay, prevDay, addDays, daysBetween,
 } from '../tasks.js';
 import { askPermission, reschedule, testNotify } from '../notify.js';
 import { bindDragSort } from '../ui/dragsort.js';
 import { renderFocus, pickFocus } from './task-focus.js';
 import { renderWeek } from './task-week.js';
+import { renderLog, renderHabits } from './task-log.js';
 
 // 追加の入れ先（date は、やる日を決めて置いておくもの）
 const DESTS = { today: '今日', date: '日を決めて', daily: '毎日', project: 'プロジェクト', month: '今月', year: '今年' };
@@ -47,6 +48,7 @@ export function bindHomeTask(root) {
 
 export async function renderTasks(root, arg) {
   if (arg === 'log') return renderLog(root);
+  if (arg === 'habits') return renderHabits(root);
   if (arg === 'focus') return renderFocus(root);
   if (arg === 'week') return renderWeek(root);
   return renderToday(root);
@@ -195,9 +197,9 @@ async function renderToday(root) {
   const list = l => `<ul class="tl">${l.map(row).join('')}</ul>`;
 
   root.innerHTML = `<div class="wrap">
-    <header class="top"><h1>タスク</h1><a class="b small linkb" href="#tasks/log">振り返り</a></header>
+    <header class="top"><h1>タスク</h1></header>
     ${focus ? `<a class="focusbar" href="#tasks/focus">▶ 集中中: ${esc(focus.title)}</a>` : ''}
-    <div class="daycard" id="daycard">${dayCardHTML(day, cfg, now, planLoad(tasks, day))}</div>
+    <div class="daycard" id="daycard">${dayCardHTML(day, cfg, now, planLoad(tasks, day), lastNight(days, key, now))}</div>
     <form class="quickadd" id="quick"><div class="addrow"><input type="text" id="qTitle" placeholder="${esc(ADD_HINT[addDest])}" aria-label="やることを追加" autocomplete="off"><button class="b small pri">追加</button></div>
       <div class="qrow"><label>入れ先 <select id="qDest">${Object.entries(DESTS).map(([k, v]) => `<option value="${k}"${k === addDest ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
       <input type="date" id="qDate" class="${addDest === 'date' ? '' : 'hidden'}" value="${addDate > key ? addDate : addDays(key, 1)}" min="${addDays(key, 1)}" aria-label="やる日"></div></form>
@@ -214,8 +216,8 @@ async function renderToday(root) {
     ${foldHTML('month', `今月のタスク <span class="sub">${Number(m)}月</span> ${count('month')}`, list(of('month')))}
     ${foldHTML('year', `今年のタスク <span class="sub">${key.slice(0, 4)}年</span> ${count('year')}`, list(of('year')))}
     <datalist id="taskTagList">${[...new Set(tasks.flatMap(t => t.tags || []))].map(x => `<option value="${esc(x)}">`).join('')}</datalist>
-    <h2>今日のひとこと</h2>
-    <textarea id="note" class="prose" aria-label="今日のひとこと" placeholder="何に没頭できたか、どこで流されたか、明日はどうするか">${esc(day.note || '')}</textarea>
+    <h2>今日のジャーナリング</h2>
+    <textarea id="note" class="prose" aria-label="今日のジャーナリング" placeholder="何に没頭できたか、どこで流されたか、明日はどうするか">${esc(day.note || '')}</textarea>
     <p class="note" id="noteMsg" aria-live="polite"></p>
     ${foldHTML('question', `明日の自分への問い ${day.question ? '<span class="sub">書いてあります</span>' : ''}`, `<p class="note">書きたい日だけ。いちばん大事な問いをひとつ書いて、手放して眠ると、次の日のはじめにこの問いだけが出ます。</p>
       <textarea id="question" class="prose" aria-label="明日の自分への問い" placeholder="例: 終盤で読みを打ち切ってしまうのは、どんなときか">${esc(day.question || '')}</textarea>`)}
@@ -240,7 +242,7 @@ async function refreshCard(root, key) {
 }
 
 // 時刻を選ぶ欄（0〜47時。24時より後は翌日の時刻）。what は読み上げ用の名前（起床・就寝）
-function bedPicker(id, val, what = '就寝') {
+export function bedPicker(id, val, what = '就寝') {
   const [h, m] = String(val).split(':').map(Number);
   const hours = Array.from({ length: 48 }, (_, i) => `<option value="${i}"${i === h ? ' selected' : ''}>${i < 24 ? `${i}時` : `${i}時（翌${i - 24}時）`}</option>`).join('');
   const mins = Array.from({ length: 12 }, (_, i) => i * 5).map(x => `<option value="${x}"${x === m ? ' selected' : ''}>${String(x).padStart(2, '0')}分</option>`).join('');
@@ -260,7 +262,7 @@ function checkTimes(key, wake, bed) {
 }
 
 // 選んだ時刻を 'HH:MM' に
-function pickedBed(id) {
+export function pickedBed(id) {
   const h = document.getElementById(id + 'H'), m = document.getElementById(id + 'M');
   return `${h ? h.value : 23}:${String(m ? m.value : 30).padStart(2, '0')}`;
 }
@@ -278,11 +280,12 @@ function editTimesHTML(key, d, draft) {
 }
 
 // 上の帯（起きている時間の設定と、残り時間）
-function dayCardHTML(day, cfg, now, load) {
+function dayCardHTML(day, cfg, now, load, last = null) {
   const draft = getDraft(day.id);
   if (day.bedAt && draft && draft.editing) return editTimesHTML(day.id, day, draft);
   if (!day.bedAt) {
     return `<p class="hello">おはようございます。<br>今日は何時まで起きていますか？</p>
+      ${last ? `<div class="timerow"><span>前の就寝</span>${bedPicker('slept', draft && draft.slept ? draft.slept : bedHM(last.id, last.bedAt), '前の日に寝た時刻')}</div>` : ''}
       <div class="timerow"><span>起床</span>${bedPicker('wake', draft ? draft.wake : nowHM(day.id, now), '起床')}</div>
       <div class="timerow"><span>就寝</span>${bedPicker('bed', draft ? draft.bed : cfg.bed || '23:30')}</div>
       <label class="chk"><input type="checkbox" id="work"${draft && draft.work ? ' checked' : ''}>勤務の日</label>
@@ -325,6 +328,13 @@ function bindToday(root, key, main) {
     if (b.id === 'start') {
       const bed = pickedBed('bed'), t = checkTimes(key, pickedBed('wake'), bed);
       if (!t) return;
+      // 前の日に寝た時刻（睡眠時間の記録になる）
+      const last = $('#sleptH') && lastNight(await loadDays(), key);
+      if (last) {
+        const sleptAt = bedTimeAt(last.id, pickedBed('slept'));
+        if (sleptAt >= t.wakeAt || sleptAt <= last.wakeAt) { toast('前の就寝の時刻を、前の日の起床より後、今日の起床より前にしてください'); return; }
+        await updateDay(last.id, { sleptAt });
+      }
       const cfg = await getNotifyCfg();
       await setNotifyCfg({ ...cfg, bed });
       await updateDay(key, { ...t, work: $('#work').checked });
@@ -419,7 +429,7 @@ function bindToday(root, key, main) {
     // 選びかけの時刻を残す
     if (el.closest('#daycard')) {
       const edit = !!$('#wake2H');
-      setDraft({ key, work: $(edit ? '#work2' : '#work').checked, wake: pickedBed(edit ? 'wake2' : 'wake'), bed: pickedBed(edit ? 'bed2' : 'bed'), editing: edit });
+      setDraft({ key, work: $(edit ? '#work2' : '#work').checked, wake: pickedBed(edit ? 'wake2' : 'wake'), bed: pickedBed(edit ? 'bed2' : 'bed'), slept: $('#sleptH') ? pickedBed('slept') : '', editing: edit });
       return;
     }
     if (el.dataset.subcheck) {
@@ -513,7 +523,7 @@ function bindToday(root, key, main) {
     await again();
     const n = main.querySelector('#qTitle'); if (n) n.focus();
   });
-  // ひとことと問いは、打つのをやめて少ししたら保存する
+  // ジャーナリングと問いは、打つのをやめて少ししたら保存する
   for (const [sel, field] of [['#note', 'note'], ['#question', 'question']]) {
     let nt = null;
     const el = $(sel);
@@ -532,57 +542,4 @@ function updateCounts(root) {
     const rows = [...ul.querySelectorAll('li:not(.rest) > label input[data-check]')];
     s.textContent = `${rows.filter(x => x.checked).length}/${rows.length}`;
   });
-}
-
-// ------------------------------------------------------------ 振り返り
-async function renderLog(root) {
-  const now = Date.now(), today = await activeDayKey(now);
-  const tasks = await loadTasks(), days = (await loadDays()).sort((a, b) => (a.id < b.id ? 1 : -1));
-  const daily = tasks.filter(t => t.kind === 'daily' && !t.endedAt);
-  const projects = tasks.filter(t => t.kind === 'project' && !t.endedAt);
-  // 直近14日（古い順）
-  const keys = []; for (let k = today, i = 0; i < 14; i++, k = prevDay(k)) keys.unshift(k);
-  const byId = new Map(days.map(d => [d.id, d]));
-  const weekAgo = addDays(today, -7);
-  // 終えた日時が属する「1日」（泊まり勤務で朝4時を越えた分も、その日に入れる）
-  const dayOf = t => currentDayKey(days, t);
-  // 日ごとの記録（記録がある日か、何か終えた日）
-  const doneOn = k => tasks.filter(t => t.doneAt && dayOf(t.doneAt) === k && t.kind !== 'project');
-  // その日に済ませたサブタスク（今日のタスクとして済ませたものは「できたこと」に出るので除く）
-  const subsOn = k => tasks.filter(t => t.kind === 'project').flatMap(t => liveSubs(t).filter(x => x.doneAt && dayOf(x.doneAt) === k && !tasks.some(y => y.link && y.link.sid === x.id && y.doneAt)).map(x => [t, x]));
-  const rate = t => { const r = dailyRate(t, days, today); return r.total ? `${r.total}日中${r.done}日` : ''; };
-  // その日に集中した分を、タスクごとに足す
-  const focusOn = d => { const m = new Map(); for (const x of d.focus || []) m.set(x.title, { min: ((m.get(x.title) || {}).min || 0) + x.min, ref: x.ref }); return [...m]; };
-  const estOf = ref => { const id = String(ref).split(':')[1], t = tasks.find(x => x.id === id), sub = String(ref).startsWith('s:') && t && liveSubs(t).find(x => `s:${id}:${x.id}` === ref); return (sub ? sub.est : t && !String(ref).startsWith('s:') ? t.est : 0) || 0; };
-  const logKeys = [...new Set([...days.map(d => d.id), ...tasks.filter(t => t.doneAt).map(t => dayOf(t.doneAt))])].sort().reverse().slice(0, 60);
-
-  root.innerHTML = `<div class="wrap">
-    <header class="top"><h1>振り返り</h1><a class="b small linkb" href="#tasks/week">週の見直し</a><a class="b small linkb" href="#tasks">今日へ</a></header>
-    <h2>毎日のタスク <span class="sub">直近14日</span></h2>
-    ${daily.length ? `<ul class="tl">${daily.map(t => `<li class="hrow"><span>${esc(t.title)} <span class="sub">${rate(t)}</span></span>
-      <span class="dots" aria-label="直近14日で${keys.filter(k => byId.get(k) && byId.get(k).checks && byId.get(k).checks[t.id]).length}日">${keys.map(k => `<i class="${byId.get(k) && byId.get(k).checks && byId.get(k).checks[t.id] ? 'on' : ''}${k === today ? ' now' : ''}"></i>`).join('')}</span></li>`).join('')}</ul>`
-      : '<p class="sub">毎日のタスクはまだありません。</p>'}
-    <h2>プロジェクト</h2>
-    ${projects.length ? `<ul class="tl">${projects.map(t => { const d = (t.pct || 0) - pctByDay(t, weekAgo, days); return `<li class="hrow"><span>${esc(t.title)}<br><span class="sub">この7日で ${d >= 0 ? '+' : ''}${d}%・記録${(t.log || []).length}回${subRatio(t).total ? `・やること ${subRatio(t).done}/${subRatio(t).total}` : ''}</span></span><span class="pbar"><i style="width:${t.pct || 0}%"></i><b>${t.pct || 0}%</b></span></li>`; }).join('')}</ul>`
-      : '<p class="sub">プロジェクトはまだありません。</p>'}
-    <h2>日ごとの記録</h2>
-    ${logKeys.length ? logKeys.map(k => {
-      const d = byId.get(k) || {}, done = doneOn(k);
-      const todays = tasks.filter(t => t.kind === 'today' && t.period === k && !t.dropped);
-      const dn = Object.keys(d.checks || {}).length;
-      const moved = tasks.filter(t => t.kind === 'project').map(t => [t, pctByDay(t, k, days) - pctByDay(t, prevDay(k), days)]).filter(x => x[1]);
-      return `<details class="dayrow"${k === today ? ' open' : ''}><summary><strong>${dayLabel(k)}</strong>
-        <span class="sub">${d.work ? '勤務・' : ''}${d.bedAt ? `${d.wakeAt ? bedHM(k, d.wakeAt) : ''}〜${bedHM(k, d.bedAt)}・` : ''}今日 ${todays.filter(t => t.doneAt).length}/${todays.length}・毎日 ${dn}</span></summary>
-        ${done.length ? `<p>できたこと: ${done.map(t => esc(t.title)).join('、')}</p>` : ''}
-        ${dn ? `<p>毎日: ${Object.keys(d.checks).map(id => esc((tasks.find(t => t.id === id) || { title: '（消したタスク）' }).title)).join('、')}</p>` : ''}
-        ${subsOn(k).length ? `<p>やること: ${subsOn(k).map(([t, x]) => `${esc(x.title)}（${esc(t.title)}）`).join('、')}</p>` : ''}
-        ${moved.length ? `<p>プロジェクト: ${moved.map(([t, v]) => `${esc(t.title)} ${v > 0 ? '+' : ''}${v}%`).join('、')}</p>` : ''}
-        ${(d.focus || []).length ? `<p>集中 ${fmtDur(d.focus.reduce((n, x) => n + x.min, 0) * 60000)}: ${focusOn(d).map(([title, x]) => `${esc(title)} ${fmtDur(x.min * 60000)}${estOf(x.ref) ? `（見積もり ${estLabel(estOf(x.ref))}）` : ''}`).join('、')}</p>` : ''}
-        ${d.question ? `<p>問い: ${esc(d.question)}${d.answer ? `<br>答え: ${esc(d.answer)}` : ''}</p>` : ''}
-        ${d.note ? `<p class="dnote">${esc(d.note)}</p>` : ''}
-      </details>`;
-    }).join('') : '<p class="sub">まだ記録がありません。「タスク」で今日を始めると、ここに残ります。</p>'}
-    ${tasks.some(t => t.endedAt) ? `<h2>やめた・終えたもの</h2><ul class="tl">${tasks.filter(t => t.endedAt).sort((a, b) => b.endedAt - a.endedAt).map(t => `<li class="trow"><span>${esc(t.title)} <span class="sub">${KINDS[t.kind]}${t.kind === 'project' ? ` ${t.pct || 0}%` : ''}・${dayLabel(dayOf(t.endedAt))}</span></span><button class="b small" data-revive="${esc(t.id)}">戻す</button></li>`).join('')}</ul>` : ''}
-  </div>`;
-  root.querySelectorAll('[data-revive]').forEach(b => b.addEventListener('click', async () => { await updateTask(b.dataset.revive, { endedAt: 0 }); toast('戻しました'); goto('#tasks/log'); }));
 }

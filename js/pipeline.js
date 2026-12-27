@@ -9,7 +9,7 @@
 //   error     読み取りか解析に失敗
 import { inApp, takeNativeShared } from './native.js';
 import { store, addPosition, updatePosition, removePosition, newId, emit } from './store.js';
-import { read, learn, seedTemplates } from './recognize/reader.js';
+import { read, learn, seedTemplates, repairTemplates } from './recognize/reader.js';
 import { classify, findMate, DEFAULTS } from './classify.js';
 import { engine, score } from './engine.js';
 import { positionsOf } from './kifu.js';
@@ -39,6 +39,7 @@ export async function saveSettings(s) { await store.kvSet('settings', s); engine
 export async function init() {
   await store.persist();
   for (const prof of ['quest', 'wars', 'photo', 'book']) await seedTemplates(prof);
+  try { await repairTemplates(); } catch (e) { console.warn(e); } // 失敗したら次の起動でもう一度
   const s = await getSettings();
   engine.useRelaxed = s.relaxedSimd !== false;
   engine.setOptions(s.engine);

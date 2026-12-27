@@ -6,6 +6,8 @@
 :root{color-scheme:light dark;--bg:light-dark(#f4f1e6,#120d18);--ink:light-dark(#261b2e,#f3e9da);--sub:light-dark(#6a5a62,#b4a6a8);--line:light-dark(#dfd9c6,#2e2338);--card:light-dark(#fffdf6,#1b1423);--soft:light-dark(#ebe7d5,#261b2e);--wood:#e2b867;--wood2:#d9a94f;--grid:#4a3413;--shu:#c8281a;--ok:#1f7a4a;--warn:#c77700;
   --acc:light-dark(#606b35,#a1aa66);--acc2:light-dark(#454c28,#7f8a47);--moss:#606b35;--moss2:#7f8a47;--moss3:#454c28;
   --mincho:"Shippori Mincho B1","Noto Serif CJK JP","Noto Serif JP",serif;--sans:"Noto Sans JP",system-ui,sans-serif}
+/* 設定で明るさを選んだとき（js/ui/theme.js） */
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 var(--sans);overflow-x:clip;-webkit-tap-highlight-color:transparent;padding-bottom:calc(68px + env(safe-area-inset-bottom))}

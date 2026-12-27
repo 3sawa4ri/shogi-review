@@ -277,5 +277,12 @@ ok('同期: タスクは新しいほう、進み具合の記録は両方、消�
   ok('推定選択率: 形の違うファイルは受け付けない', err.includes('モデルのファイルではない'));
 }
 
+// 駒の手本の向き（将棋クエストの「と」が逆さまに入っていたことがある）
+{
+  const tpl = k => JSON.parse(fs.readFileSync(path.join(root, `templates/quest/extra-${k}.json`), 'utf8')).find(t => t.label === 9).vec;
+  const a = tpl(1), b = tpl(3), dot = (x, y) => x.reduce((s, v, i) => s + v * y[i], 0);
+  ok('「と」の手本の向き', dot(a, b) > dot([...a].reverse(), b));
+}
+
 console.log(fails ? `\n不合格: ${fails}項目。直してからもう一度実行してください。` : '\n合格: すべてOKです。');
 process.exit(fails ? 1 : 0);

@@ -2,7 +2,7 @@
 import { store, onChange, addPosition, updatePosition } from './store.js';
 import { init, addImages, getSettings, saveSettings, progress, runQueue, takeShared } from './pipeline.js';
 import { CATEGORIES, DEFAULTS } from './classify.js';
-import { PROFILES, clearCache } from './recognize/reader.js';
+import { PROFILES, clearCache, resetTemplates } from './recognize/reader.js';
 import { engine, npsText } from './engine.js';
 import { isDue, dueLabel } from './srs.js';
 import { renderProblem } from './views/problem.js';
@@ -361,7 +361,7 @@ async function renderSettings() {
     <h2>読み取り</h2>
     <label class="btns" style="min-height:44px"><input type="checkbox" id="auto"${s.autoConfirm ? ' checked' : ''} style="width:22px;height:22px"> 問題がなければ確認なしで解析へ進む</label>
     <p class="sub">覚えた駒の手本: ${Object.entries(PROFILES).filter(([k]) => k !== 'auto').map(([k, v]) => `${esc(v.name)} ${byProf[k] || 0}`).join('・')}</p>
-    <div class="btns"><select id="resetProf">${Object.entries(PROFILES).filter(([k]) => k !== 'auto').map(([k, v]) => `<option value="${k}">${esc(v.name)}</option>`).join('')}</select><button class="b small danger" id="resetTpl">この種類の手本を消す</button></div>
+    <div class="btns"><select id="resetProf">${Object.entries(PROFILES).filter(([k]) => k !== 'auto').map(([k, v]) => `<option value="${k}">${esc(v.name)}</option>`).join('')}</select><button class="b small danger" id="resetTpl">この種類の手本を初期化</button></div>
     <h2>バックアップ</h2>
     ${inApp ? `<p class="sub">局面が変わると「${esc(FOLDER)}/${esc(AUTO_NAME)}」に自動で書き出します（アプリを消してもファイルは残ります）。<br>最後の自動バックアップ: <strong id="autoAt">${await autoAtText()}</strong></p>
     <div class="btns"><button class="b small" id="autoNow">今すぐバックアップ</button></div>
@@ -400,10 +400,10 @@ async function renderSettings() {
   });
   let arm = 0;
   $('#resetTpl').addEventListener('click', async e => {
-    if (!arm || Date.now() - arm > 4000) { arm = Date.now(); e.target.textContent = 'もう一度押すと消します'; return; }
+    if (!arm || Date.now() - arm > 4000) { arm = Date.now(); e.target.textContent = 'もう一度押すと初期化します'; return; }
     const prof = $('#resetProf').value;
-    for (const t of await store.byIndex('templates', 'profile', prof)) await store.del('templates', t.id);
-    clearCache(); toast('消しました'); renderSettings();
+    try { await resetTemplates(prof); toast('はじめの手本に戻しました'); } catch (err) { toast(err.message); }
+    renderSettings();
   });
   showVersion();
   if (!inApp) $('#chk').addEventListener('click', checkUpdate);
@@ -626,7 +626,10 @@ async function importData(file) {
       await store.put('positions', p);
       if (cur) updated++; else added++;
     }
-    for (const t of d.templates || []) await store.put('templates', t);
+    // 覚えた手本だけを足す（配布の手本は端末のものを使う。古いバックアップの間違った手本も取り除く）
+    const learnedTpl = (d.templates || []).filter(t => t && t.addedAt > 1);
+    for (const t of learnedTpl) await store.put('templates', t);
+    if (learnedTpl.some(t => t.profile === 'quest')) await resetTemplates('quest', true);
     for (const im of d.images || []) await store.put('images', { id: im.id, name: im.name, blob: b64ToBlob(im.data, im.type), addedAt: Date.now() });
     if (d.settings) await saveSettings(d.settings);
     if (Array.isArray(d.quotes)) {

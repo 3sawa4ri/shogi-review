@@ -6,7 +6,7 @@
 // 4. タスク管理の通知を押したときに画面を開く
 //
 // ファイルを変更したら VER を1つ上げること。
-const VER = 'v53';
+const VER = 'v54';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/store.js', 'js/shogi.js', 'js/tsume.js', 'js/tsume-worker.js', 'js/tsume-core.wasm', 'js/engine.js', 'js/classify.js', 'js/vision.js',
@@ -14,7 +14,7 @@ const SHELL = [
   'js/recognize/img.js', 'js/recognize/reader.js',
   'engine/yaneuraou.tsuyou.js', 'engine/yaneuraou.tsuyou.wasm', 'engine/yaneuraou.tsuyou.relaxed.wasm', 'engine/yaneuraou.tsuyou.worker.js',
   'engine/eval/nn.bin', 'engine/eval/progress.bin',
-  'templates/quest/index.json', 'templates/quest/extra-1.json', 'templates/quest/extra-2.json', 'templates/wars/vectors.json', 'templates/photo/vectors.json', 'templates/book/vectors.json', 'data/legacy.json',
+  'templates/quest/index.json', 'templates/quest/extra-1.json', 'templates/quest/extra-2.json', 'templates/quest/extra-3.json', 'templates/wars/vectors.json', 'templates/photo/vectors.json', 'templates/book/vectors.json', 'data/legacy.json',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable.png', 'LICENSES.md',
 ];
 

@@ -31,6 +31,8 @@ export const PROFILES = {
 const CW = 48, CH = 52;           // 補正後の1マスの大きさ
 const FW = 40, FH = 44;           // 照合用に正規化する大きさ
 const LOW_SCORE = 0.55, LOW_MARGIN = 0.04;
+const LOW_SCORE_RED = 0.65;       // 赤い文字（成駒）は字の線が少なく取り違えやすいので、自信ありとする基準を上げる（画面の画像だけ）
+const CLASH = 0.75;               // 配布した手本の別の駒・別の向きにこれ以上似ていたら、間違った手本とみなす
 const MAX_PER_LABEL = 24;         // 1つの駒の手本の上限（古いものから消す）
 
 // ------------------------------------------------------------------ 1. 盤を探す
@@ -468,7 +470,7 @@ export async function templatesFor(profile, own = false) {
     // アプリの画面はクエストの手本から始める（似ていれば読める）
     rows = await store.byIndex('templates', 'profile', 'quest');
   }
-  const list = rows.map(t => ({ id: t.id, label: t.label, kind: t.kind || 'piece', vec: new Float32Array(t.vec), red: t.red || 0, rvec: rotVec(new Float32Array(t.vec)), addedAt: t.addedAt }));
+  const list = rows.map(t => ({ id: t.id, label: t.label, kind: t.kind || 'piece', vec: new Float32Array(t.vec), red: t.red || 0, rvec: rotVec(new Float32Array(t.vec)), addedAt: t.addedAt, tag: t.tag || '' }));
   cache.set(key, list);
   return list;
 }
@@ -494,7 +496,55 @@ export function matchCell(f, tpls, inkEmpty, occupied = null) {
   if (!best.size) return { v: null, score: 0, margin: 0, sure: false };
   const ranked = [...best.entries()].sort((a, b) => b[1] - a[1]);
   const [v, s1] = ranked[0], s2 = ranked[1] ? ranked[1][1] : -1;
-  return { v, score: s1, margin: s1 - s2, sure: s1 >= LOW_SCORE && s1 - s2 >= LOW_MARGIN };
+  const low = f.red > 0.01 && f.vec.length === FW * FH ? LOW_SCORE_RED : LOW_SCORE;
+  return { v, score: s1, margin: s1 - s2, sure: s1 >= low && s1 - s2 >= LOW_MARGIN };
+}
+
+// 配布した手本か（人の確定から覚えた手本ではないか）
+const shipped = t => /^(seed|extra\d+)$/.test(t.tag || '') || !(t.addedAt > 1);
+
+// 配布した手本と食い違うか: 別の駒、または逆向きの同じ駒によく似ている（f は先手の向き、label は駒番号）
+function clashes(f, label, trusted) {
+  if (f.vec.length !== FW * FH) return false; // 写真・図面は似方の目盛りが違うので調べない
+  const m = matchCell({ ...f, ink: 1 }, trusted, 0);
+  return m.v != null && m.v !== label && m.score >= CLASH;
+}
+
+// 手本を配布時のものに入れ直す。keepLearned なら、覚えた手本のうち配布時の手本と食い違わないものは残す。
+// 返り値: 取り除いた「覚えた手本」の数
+export async function resetTemplates(profile, keepLearned = false) {
+  const old = await store.byIndex('templates', 'profile', profile);
+  const seedKey = `seedExtra:${profile}`, had = await store.kvGet(seedKey, 0);
+  const wipe = async () => { for (const t of await store.byIndex('templates', 'profile', profile)) await store.del('templates', t.id); clearCache(); };
+  await wipe();
+  await store.kvSet(seedKey, 0);
+  await seedTemplates(profile);
+  const complete = await store.kvGet(seedKey, 0) >= (EXTRA[profile] || 0);
+  if (old.some(shipped) && (!complete || !(await templatesFor(profile, true)).length)) {
+    // 配布の手本を読めなかったときは、元に戻す
+    await wipe();
+    for (const t of old) await store.put('templates', t);
+    await store.kvSet(seedKey, had);
+    throw new Error('駒の手本を読み込めませんでした');
+  }
+  const learned = old.filter(t => !shipped(t));
+  if (!keepLearned) return learned.length;
+  const trusted = await templatesFor(profile, true);
+  let removed = 0;
+  for (const t of learned) {
+    if ((t.kind || 'piece') === 'piece' && clashes({ vec: new Float32Array(t.vec), red: t.red || 0 }, t.label, trusted)) { removed++; continue; }
+    await store.put('templates', t);
+  }
+  clearCache();
+  return removed;
+}
+
+// 2026-12-28 より前の版では、配布した「と」（将棋クエスト）が逆さまで、間違った手本も覚えることがあった。端末ごとに1回だけ直す
+export async function repairTemplates() {
+  if (await store.kvGet('templatesRepaired', 0) >= 1) return 0;
+  const n = await resetTemplates('quest', true);
+  await store.kvSet('templatesRepaired', 1);
+  return n;
 }
 
 export async function addTemplate(profile, label, f, kind = 'piece', tag = '') {
@@ -1091,7 +1141,19 @@ export async function learn(blob, profileId, quad, sfen, opts = {}) {
   const tpls = await templatesFor(profileId, true);
   const prof = PROFILES[profileId] || PROFILES.other;
   let added = 0;
-  void tpls;
+  const trusted = tpls.filter(shipped);
+  // 画像と正解の盤がほとんど食い違うとき（盤を180度回した、別の局面を貼り付けたなど）は、間違って覚えないよう何もしない
+  let known = 0, differ = 0;
+  for (let i = 0; i < 81; i++) {
+    const v = truth.board[i];
+    if (!v) continue;
+    const f = cellFeature(cellImage(rb, i % 9, Math.floor(i / 9), prof.inset), prof);
+    const m = matchCell(f, tpls, prof.inkEmpty);
+    if (!m.sure) continue;
+    known++;
+    if (m.v !== v) differ++;
+  }
+  if (known >= 4 && differ > known / 2) return 0;
   for (let r = 0; r < 9; r++) for (let c = 0; c < 9; c++) {
     const v = truth.board[r * 9 + c];
     if (!v) continue;
@@ -1099,6 +1161,7 @@ export async function learn(blob, profileId, quad, sfen, opts = {}) {
     const m = matchCell(f, await templatesFor(profileId, true), prof.inkEmpty, true);
     if (m.v === v && m.score > 0.85) continue;
     if (v < 0) f = { ...f, vec: rotVec(f.vec) };
+    if (f.ink < prof.inkEmpty || clashes(f, Math.abs(v), trusted)) continue; // 駒が写っていない、または直し漏れ
     await addTemplate(profileId, Math.abs(v), f, 'piece', `${sfen}@${r * 9 + c}`);
     added++;
   }
@@ -1118,6 +1181,7 @@ export async function learn(blob, profileId, quad, sfen, opts = {}) {
         const m = matchCell(f, await templatesFor(profileId, true), prof.inkEmpty);
         if (!(m.v === want && m.score > 0.85)) {
           if (side === 1) f = { ...f, vec: rotVec(f.vec) };
+          if (clashes(f, t, trusted)) continue;
           await addTemplate(profileId, t, f, 'piece', 'hand');
           added++;
         }
@@ -1140,7 +1204,7 @@ export async function learn(blob, profileId, quad, sfen, opts = {}) {
 //   templates/<profile>/index.json と PNG（画像から特徴を作る）、
 //   または templates/<profile>/vectors.json（特徴そのもの）
 // 追加の手本（別の駒の絵柄など）。extra-<番号>.json を、まだ入れていない端末にだけ足す
-const EXTRA = { quest: 2 };
+const EXTRA = { quest: 3 };
 async function seedExtra(profile) {
   const want = EXTRA[profile] || 0;
   const have = await store.kvGet(`seedExtra:${profile}`, 0);

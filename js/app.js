@@ -3,6 +3,7 @@ import { store, onChange, addPosition, updatePosition } from './store.js';
 import { init, addImages, getSettings, saveSettings, progress, runQueue, takeShared } from './pipeline.js';
 import { CATEGORIES, DEFAULTS } from './classify.js';
 import { PROFILES, clearCache, resetTemplates } from './recognize/reader.js';
+import { THEMES, getTheme, setTheme, applyTheme } from './ui/theme.js';
 import { engine, npsText } from './engine.js';
 import { isDue, dueLabel } from './srs.js';
 import { renderProblem } from './views/problem.js';
@@ -19,6 +20,8 @@ import { loadTasks, saveTasks, loadDays, saveDays } from './tasks.js';
 import { startNotify } from './notify.js';
 import { installedModels, importModel, fetchModel, canFetchModel, removeModel, MODEL_URL } from './human.js';
 import { syncNow, startSync, getSyncConfig, setSyncConfig, clearSyncConfig, restoreSyncConfig, syncState, testRepo } from './sync.js';
+
+applyTheme();
 
 const main = document.getElementById('main');
 
@@ -344,6 +347,8 @@ async function renderSettings() {
   ];
   main.innerHTML = `<div class="wrap">
     <header class="top"><h1>設定</h1></header>
+    <h2>画面の明るさ</h2>
+    <div class="field"><label for="theme">この端末での見え方</label><select id="theme">${Object.entries(THEMES).map(([k, v]) => `<option value="${k}"${k === getTheme() ? ' selected' : ''}>${v}</option>`).join('')}</select></div>
     <h2>エンジン</h2>
     <p class="sub">${engineLine()}</p>
     <div class="grid2">
@@ -383,6 +388,7 @@ async function renderSettings() {
   const $ = x => main.querySelector(x);
   const save = async () => { await saveSettings(s); toast('保存しました'); };
   $('#th').addEventListener('change', e => { s.engine.Threads = Math.max(1, Math.min(cores, +e.target.value || 1)); save(); });
+  $('#theme').addEventListener('change', e => setTheme(e.target.value));
   $('#hash').addEventListener('change', e => { s.engine.USI_Hash = +e.target.value; save(); });
   $('#relaxed').addEventListener('change', e => { s.relaxedSimd = e.target.checked; save(); });
   main.querySelectorAll('[data-k]').forEach(inp => inp.addEventListener('change', () => { s.classify[inp.dataset.k] = +inp.value; save(); }));

@@ -539,11 +539,11 @@ export async function resetTemplates(profile, keepLearned = false) {
   return removed;
 }
 
-// 2026-12-28 より前の版では、配布した「と」（将棋クエスト）が逆さまで、間違った手本も覚えることがあった。端末ごとに1回だけ直す
+// v54 より前は配布した「と」（将棋クエスト）が逆さまで、v55 より前は成桂・成香の見本がなく、間違った手本を覚えることがあった。端末ごとに1回だけ直す（直す内容を増やしたら番号を上げる）
 export async function repairTemplates() {
-  if (await store.kvGet('templatesRepaired', 0) >= 1) return 0;
+  if (await store.kvGet('templatesRepaired', 0) >= 2) return 0;
   const n = await resetTemplates('quest', true);
-  await store.kvSet('templatesRepaired', 1);
+  await store.kvSet('templatesRepaired', 2);
   return n;
 }
 
@@ -1204,7 +1204,7 @@ export async function learn(blob, profileId, quad, sfen, opts = {}) {
 //   templates/<profile>/index.json と PNG（画像から特徴を作る）、
 //   または templates/<profile>/vectors.json（特徴そのもの）
 // 追加の手本（別の駒の絵柄など）。extra-<番号>.json を、まだ入れていない端末にだけ足す
-const EXTRA = { quest: 3 };
+const EXTRA = { quest: 4 };
 async function seedExtra(profile) {
   const want = EXTRA[profile] || 0;
   const have = await store.kvGet(`seedExtra:${profile}`, 0);

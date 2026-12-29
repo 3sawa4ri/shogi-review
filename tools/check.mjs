@@ -245,6 +245,8 @@ const md = mergeDocs({ tasks: [{ id: 't1', updatedAt: 1 }], taskDays: [{ id: '20
 const mt = mergeTask({ id: 'p', updatedAt: 5, subs: [{ id: 's1', title: 'x', updatedAt: 5 }] }, { id: 'p', updatedAt: 4, subs: [{ id: 's1', title: 'old', updatedAt: 1 }, { id: 's2', title: 'y', updatedAt: 4 }] });
 const mdy = mergeDocs({ taskDays: [{ id: 'd', updatedAt: 1, focus: [{ at: 1, min: 25 }] }] }, { taskDays: [{ id: 'd', updatedAt: 2, note: 'n', focus: [{ at: 5, min: 50 }] }] }).taskDays[0];
 ok('同期: 同じ日の集中の記録は両方の端末の分を合わせる', mdy.note === 'n' && mdy.focus.map(x => x.min).join() === '25,50');
+const mp = [{ id: 'p', pct: 50, log: [{ at: 1, pct: 30 }, { at: 10, pct: 50 }], updatedAt: 10 }, { id: 'p', pct: 30, log: [{ at: 1, pct: 30 }], subs: [{ id: 's', title: 'x', updatedAt: 20 }], updatedAt: 20 }];
+ok('同期: 古い％の端末でサブタスクを直しても、％は最後に記録したもののまま', mergeTask(mp[0], mp[1]).pct === 50 && mergeTask(mp[1], mp[0]).pct === 50 && mergeTask(mp[0], mp[1]).subs.length === 1);
 ok('同期: プロジェクトのサブタスクは両方の端末の分を合わせる', mt.subs.map(x => x.title).join() === 'x,y');
 ok('同期: タスクは新しいほう、進み具合の記録は両方、消したタスクは消える', m1.pct === 40 && m1.log.map(x => x.at).join() === '1,2,3'
   && md.tasks.map(t => t.id).join() === 't2' && md.taskDays[0].note === 'b');

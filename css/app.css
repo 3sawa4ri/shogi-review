@@ -302,8 +302,11 @@ ul.sl>li.sedit input{width:100%}
 .subs form.addrow input{font-size:15px}
 ul.tl>li.prow{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;padding:8px 2px}
 .prow .ph{display:flex;align-items:center;gap:8px}.prow .ph span{flex:1}
-.prow .ph strong{font:800 20px/1 var(--mincho);color:var(--acc)}
-.prow input[type=range]{width:100%;height:36px;accent-color:var(--acc)}
+.pctbtn{flex:none;min-width:56px;min-height:40px;padding:0 8px;border:1px solid var(--line);border-radius:8px;background:var(--card);font:800 19px/1 var(--mincho);color:var(--acc);cursor:pointer}
+.ppct{height:8px;border-radius:4px;background:var(--soft);overflow:hidden;margin:6px 0 4px;pointer-events:none}.ppct i{display:block;height:100%;background:var(--acc)}
+.pctedit{display:grid;gap:6px;padding:8px 10px;margin:4px 0;border-radius:8px;background:var(--soft)}.pctedit .pctrow{display:flex;align-items:center;gap:8px}.pctedit .pctval{font:800 22px/1 var(--mincho);color:var(--acc)}
+/* つまみの上では画面を動かさず、値だけを変える */
+.pctedit input[type=range]{flex:1;height:36px;accent-color:var(--acc);touch-action:none}
 form.addrow{display:flex;gap:8px;margin:8px 0 4px}form.addrow input{flex:1}
 textarea.prose{font:15px/1.6 var(--sans)}
 .hrow .dots{display:grid;grid-template-columns:repeat(14,10px);gap:3px;flex:none}

@@ -46,6 +46,10 @@ export function mergeTask(a, b) {
     const seen = new Map();
     for (const x of [...(a.log || []), ...(b.log || [])]) seen.set(x.at, x);
     out.log = [...seen.values()].sort((x, y) => x.at - y.at).slice(-400);
+    // ％は、最後に記録したものに合わせる（古い％のままの端末でサブタスクなどを直しても、％が戻らないように）
+    const last = out.log[out.log.length - 1];
+    out.pct = last.pct;
+    out.doneAt = last.pct >= 100 ? (base.doneAt || last.at) : 0;
   }
   // サブタスクは1件ずつ、新しく直したほうを残す
   if ((a.subs || []).length || (b.subs || []).length) out.subs = mergeSubs(a.subs, b.subs, base === a);

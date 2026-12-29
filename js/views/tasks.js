@@ -61,6 +61,7 @@ let tick = null;
 let editing = null; // 直している途中のタスクの id（描き直しても開いたままにする）
 let subEditing = null; // 直している途中のサブタスク 'プロジェクトのid:サブタスクのid'
 
+let pctEditing = null; // 進み具合を直している途中のプロジェクト {id, v}（「決める」を押すまで保存しない）
 let splitting = null; // 小さく割っている途中の、やり残しのタスクの id
 let addDest = 'today'; // 追加の入れ先
 let addDate = ''; // 「日を決めて」で選んだ日
@@ -173,12 +174,14 @@ async function renderToday(root) {
   };
   const proj = t => {
     if (editing === t.id) return editRowHTML(t, key);
-    const since = (t.pct || 0) - pctByDay(t, prevDay(key), days), r = subRatio(t), open = !closedProjects().has(t.id), ns = nextSub(t);
+    const since = (t.pct || 0) - pctByDay(t, prevDay(key), days), r = subRatio(t), open = !closedProjects().has(t.id), ns = nextSub(t), pe = pctEditing && pctEditing.id === t.id ? pctEditing : null;
     const linked = new Set(cur.filter(x => x.kind === 'today' && x.link && x.link.pid === t.id && !x.dropped).map(x => x.link.sid));
-    return `<li class="prow" data-id="${esc(t.id)}" data-sort="${esc(t.id)}"><div class="ph"><span><span class="tt">${esc(t.title)}</span>${tagsHTML(t)}${meta(t)}</span><strong>${t.pct || 0}%</strong>${editBtn(t)}</div>
+    return `<li class="prow" data-id="${esc(t.id)}" data-sort="${esc(t.id)}"><div class="ph"><span><span class="tt">${esc(t.title)}</span>${tagsHTML(t)}${meta(t)}</span><button class="pctbtn" data-pctopen="${esc(t.id)}" aria-expanded="${!!pe}" aria-label="${esc(t.title)}の進み具合 ${t.pct || 0}%。押すと直せます">${t.pct || 0}%</button>${editBtn(t)}</div>
       ${ns && !(t.pct >= 100) ? `<div class="nextstep"><span><span class="sub">次の一歩</span><br>${esc(ns.title)}${ns.est ? ` <span class="sub">${estLabel(ns.est)}</span>` : ''}</span>
         ${linked.has(ns.id) ? '<span class="ttag on">今日</span>' : `<button class="b tiny" data-subtoday="${esc(t.id)}:${esc(ns.id)}">今日へ</button>`}${goBtn(`s:${t.id}:${ns.id}`, ns.title)}</div>` : ''}
-      <input type="range" min="0" max="100" step="5" value="${t.pct || 0}" data-pct="${esc(t.id)}" aria-label="${esc(t.title)}の進み具合">
+      <div class="ppct" aria-hidden="true"><i style="width:${t.pct || 0}%"></i></div>
+      ${pe ? `<div class="pctedit"><div class="pctrow"><button class="b small" data-pctstep="-5" aria-label="5%減らす">−5</button><input type="range" min="0" max="100" step="5" value="${pe.v}" data-pct="1" aria-label="${esc(t.title)}の進み具合"><button class="b small" data-pctstep="5" aria-label="5%増やす">＋5</button></div>
+        <div class="btns"><strong class="pctval" aria-live="polite">${pe.v}%</strong><span style="flex:1"></span><button class="b small" data-pctcancel="1">やめる</button><button class="b small pri" data-pctsave="1">決める</button></div></div>` : ''}
       <div class="pfoot"><span class="sub">${since > 0 ? `今日 +${since}%` : since < 0 ? `今日 ${since}%` : isStale(t, now) ? `${Math.floor((now - lastMoved(t)) / 86400000)}日動いていません` : '今日はまだ'}${t.pct >= 100 ? '・完了' : ''}</span>
         <button class="b tiny" data-toggleproj="${esc(t.id)}" aria-expanded="${open}">${r.total ? `やること ${r.done}/${r.total}` : 'やることを書く'} ${open ? '▾' : '▸'}</button></div>
       ${r.total ? `<div class="sbar" aria-hidden="true"><i style="width:${r.pct}%"></i></div>` : ''}
@@ -318,6 +321,13 @@ function notifyHTML(cfg) {
     </div>`;
 }
 
+// 直している途中の％を画面に出す（まだ保存しない）
+function showPct(li, v) {
+  pctEditing.v = v;
+  li.querySelector('[data-pct]').value = v;
+  li.querySelector('.pctval').textContent = v + '%';
+}
+
 // 画面の操作（描き直すたびに新しい枠に付けるので、二重には付かない）
 function bindToday(root, key, main) {
   const $ = s => root.querySelector(s);
@@ -364,7 +374,15 @@ function bindToday(root, key, main) {
     if (b.dataset.toggleproj) { toggleProject(b.dataset.toggleproj); again(); return; }
     if (b.dataset.subedit) { subEditing = b.dataset.subedit; again(); const i = main.querySelector('li.sedit .sTitle'); if (i) i.focus(); return; }
     if (b.dataset.subtoday) { const [pid, sid] = b.dataset.subtoday.split(':'); const n = await subToToday(pid, sid, key); if (n) toast(`今日のタスクに「${n.title}」を入れました`); again(); return; }
-    if (b.dataset.syncpct) { await setProgress(b.dataset.syncpct, Number(b.dataset.v)); again(); return; }
+    if (b.dataset.pctopen) {
+      const t = (await loadTasks()).find(x => x.id === b.dataset.pctopen);
+      pctEditing = !t || (pctEditing && pctEditing.id === t.id) ? null : { id: t.id, v: t.pct || 0 };
+      again(); return;
+    }
+    if (b.dataset.pctstep && pctEditing) { showPct(b.closest('li'), Math.min(100, Math.max(0, pctEditing.v + Number(b.dataset.pctstep)))); return; }
+    if (b.dataset.pctcancel) { pctEditing = null; again(); return; }
+    if (b.dataset.pctsave && pctEditing) { const { id, v } = pctEditing; pctEditing = null; await setProgress(id, v); again(); return; }
+    if (b.dataset.syncpct) { pctEditing = null; await setProgress(b.dataset.syncpct, Number(b.dataset.v)); again(); return; }
     const se = b.closest('li.sedit');
     if (se) {
       const [pid, sid] = se.dataset.sub.split(':');
@@ -459,7 +477,6 @@ function bindToday(root, key, main) {
     }
     if (el.id === 'qDate') { addDate = el.value; return; }
     if (el.id === 'nCheck') { await setNotifyCfg({ ...(await getNotifyCfg()), check: el.checked }); return; }
-    if (el.dataset.pct) { await setProgress(el.dataset.pct, Number(el.value)); again(); return; }
     if (el.id === 'nOn') {
       const cfg = await getNotifyCfg();
       cfg.on = el.checked;
@@ -487,10 +504,10 @@ function bindToday(root, key, main) {
     e.preventDefault();
     box.querySelector('[data-save], [data-ssave]').click();
   });
-  // スライダーを動かしている間は％の表示だけ変える
+  // スライダーでは表示だけ変える（保存は「決める」で）
   root.addEventListener('input', e => {
     const el = e.target;
-    if (el.dataset.pct) { const s = el.closest('li').querySelector('.ph strong'); if (s) s.textContent = el.value + '%'; }
+    if (el.dataset.pct && pctEditing) showPct(el.closest('li'), Number(el.value));
   });
   root.addEventListener('submit', async e => {
     e.preventDefault();

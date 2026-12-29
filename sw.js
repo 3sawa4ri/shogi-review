@@ -6,7 +6,7 @@
 // 4. タスク管理の通知を押したときに画面を開く
 //
 // ファイルを変更したら VER を1つ上げること。
-const VER = 'v55';
+const VER = 'v56';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/store.js', 'js/shogi.js', 'js/tsume.js', 'js/tsume-worker.js', 'js/tsume-core.wasm', 'js/engine.js', 'js/classify.js', 'js/vision.js',

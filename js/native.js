@@ -153,6 +153,41 @@ export async function keptSync() {
   return r && r.text ? JSON.parse(r.text) : null;
 }
 
+// 推定選択率のモデルの控え（Android アプリ版と Windows 版）。画面の保存領域（IndexedDB）が消えても残る場所に置く。
+// kind は 'base' / 'furi'、meta は {sha, version, size}。Web 版と古い殻では使えない
+export const canKeepModel = !!(desktop && desktop.modelKeep)
+  || (inAndroid && (globalThis.Capacitor.PluginHeaders || []).some(h => h && h.name === 'Keep' && (h.methods || []).some(m => m.name === 'modelWrite')));
+const keepCall = (name, o) => globalThis.Capacitor.nativePromise('Keep', name, o);
+
+// 控えの情報を読む（なければ null）
+export async function keptModelMeta(kind) {
+  const text = desktop ? await desktop.modelMeta(kind) : (await keepCall('modelMeta', { kind })).text;
+  return text ? JSON.parse(text) : null;
+}
+
+// 控えの中身を Blob で読む
+export async function keptModelFile(kind) {
+  if (desktop) return new Blob([await desktop.modelRead(kind)]);
+  const res = await fetch(globalThis.Capacitor.convertFileSrc((await keepCall('modelMeta', { kind })).path));
+  if (!res.ok) throw new Error('控えを読めませんでした');
+  return res.blob();
+}
+
+// 控えを書く（Android へは少しずつ渡す）
+export async function keepModel(kind, meta, blob) {
+  const text = JSON.stringify({ ...meta, size: blob.size });
+  if (desktop) return desktop.modelKeep(kind, text, new Uint8Array(await blob.arrayBuffer()));
+  const STEP = 1536 * 1024;
+  for (let at = 0; at < blob.size; at += STEP) {
+    const url = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(blob.slice(at, at + STEP)); });
+    await keepCall('modelWrite', { kind, data: url.slice(url.indexOf(',') + 1), first: at === 0 });
+  }
+  await keepCall('modelDone', { kind, text, size: blob.size });
+}
+
+// 控えを消す
+export async function forgetModel(kind) { if (desktop) await desktop.modelForget(kind); else await keepCall('modelClear', { kind }); }
+
 // 他のアプリから共有された画像を取り出す（File の配列）
 export async function takeNativeShared() {
   if (!inAndroid) return [];

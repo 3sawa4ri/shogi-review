@@ -136,6 +136,29 @@ ipcMain.handle('model-fetch', async e => {
   return buf;
 });
 
+// 推定選択率のモデルの控え。画面の保存領域（IndexedDB）が消えたとき、画面側がここから戻す
+function keptModel(kind, ext) {
+  if (kind !== 'base' && kind !== 'furi') throw new Error('モデルの種類が正しくありません');
+  return path.join(app.getPath('userData'), 'kept-models', `${kind}.${ext}`);
+}
+ipcMain.handle('model-meta', async (e, kind) => {
+  try { return await fs.readFile(keptModel(kind, 'json'), 'utf8'); } catch (err) { if (err.code === 'ENOENT') return ''; throw err; }
+});
+ipcMain.handle('model-read', (e, kind) => fs.readFile(keptModel(kind, 'bin')));
+// 中身を書き終えてから情報を書く（途中で止まったら、控えはないものとして扱う）
+ipcMain.handle('model-keep', async (e, kind, text, data) => {
+  const bin = keptModel(kind, 'bin'), json = keptModel(kind, 'json');
+  await fs.mkdir(path.dirname(bin), { recursive: true });
+  await fs.writeFile(bin + '.tmp', data);
+  await fs.rm(json, { force: true });
+  await fs.rename(bin + '.tmp', bin);
+  await fs.writeFile(json, text, 'utf8');
+});
+ipcMain.handle('model-forget', async (e, kind) => {
+  await fs.rm(keptModel(kind, 'json'), { force: true });
+  await fs.rm(keptModel(kind, 'bin'), { force: true });
+});
+
 // 窓を開く
 function createWindow() {
   const win = new BrowserWindow({

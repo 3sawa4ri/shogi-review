@@ -12,6 +12,11 @@ contextBridge.exposeInMainWorld('desktopApp', {
     ipcRenderer.on('update-progress', on);
     return ipcRenderer.invoke('update-install').finally(() => ipcRenderer.removeListener('update-progress', on));
   },
+  // 推定選択率のモデルの控え（情報は JSON の文字列、中身は Uint8Array）
+  modelMeta: kind => ipcRenderer.invoke('model-meta', kind),
+  modelRead: kind => ipcRenderer.invoke('model-read', kind),
+  modelKeep: (kind, text, data) => ipcRenderer.invoke('model-keep', kind, text, data),
+  modelForget: kind => ipcRenderer.invoke('model-forget', kind),
   // 推定選択率のモデルを取ってくる（中身を Uint8Array で返す。onProgress にダウンロードの % を渡す）
   modelFetch: onProgress => {
     const on = (e, pct) => { if (onProgress) onProgress(pct); };

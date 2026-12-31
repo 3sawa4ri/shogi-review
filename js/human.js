@@ -5,8 +5,8 @@
 import { store } from './store.js';
 import { Position } from './shogi.js';
 import { guessPly } from './human/net.js';
-import { readModelFile } from './human/file.js';
-import { canGetFile, getModelFile } from './native.js';
+import { readModelFile, sha256 } from './human/file.js';
+import { canGetFile, getModelFile, canKeepModel, keptModelMeta, keptModelFile, keepModel, forgetModel } from './native.js';
 import { esc } from './util.js';
 
 export const RATINGS = [2000, 2300, 2600, 2800]; // 将棋倶楽部24のレーティング（相手も同じ強さとして計算する）
@@ -20,9 +20,35 @@ const IDLE_MS = 3 * 60 * 1000; // 使わなくなって3分で、計算用のメ
 
 // 取り込んであるモデル（{base: {version, …}, furi: {…}}。ないものは入らない）
 export async function installedModels() {
+  await restoreModels();
   const out = {};
   for (const [k, m] of Object.entries(MODELS)) { const v = await store.kvGet(m.key, null); if (v) out[k] = v; }
   return out;
+}
+
+// 控え（アプリ版だけ）の読み書きは1つずつ順番に行う。失敗しても、モデルを使うのには差し支えない
+let keepQueue = Promise.resolve();
+function keepLater(job) {
+  if (canKeepModel) keepQueue = keepQueue.then(job).catch(e => console.warn('モデルの控えを扱えませんでした', e));
+}
+
+// 起動後に1回だけ: 端末の保存からモデルが消えていたら控えから戻し、控えがまだなければ裏で作る
+let restoring = null;
+export function restoreModels() {
+  if (!restoring) restoring = canKeepModel ? Promise.all(Object.keys(MODELS).map(k => restoreModel(k).catch(e => console.warn('モデルを控えから戻せませんでした', e)))) : Promise.resolve();
+  return restoring;
+}
+
+async function restoreModel(kind) {
+  const key = MODELS[kind].key, cur = await store.kvGet(key, null), meta = await keptModelMeta(kind);
+  if (cur) {
+    if (!meta || meta.sha !== cur.sha) keepLater(() => keepModel(kind, { sha: cur.sha, version: cur.version }, cur.blob));
+    return;
+  }
+  if (!meta) return;
+  const blob = await keptModelFile(kind);
+  if (await sha256(blob) !== meta.sha) throw new Error('控えが壊れています');
+  await store.kvSet(key, { version: meta.version, sha: meta.sha, blob, addedAt: Date.now() });
 }
 
 // 選んだファイル（safetensors か zip）を確かめて、kind（base / furi）のモデルとして端末に保存する
@@ -30,7 +56,9 @@ export async function importModel(kind, file) {
   const m = await readModelFile(file), official = m.sha === MODEL_SHA;
   if (kind === 'base' && !official) throw new Error('ファイルの中身が合いません。v0.1.1 の policy.safetensors を選んでください');
   if (kind === 'furi' && official) throw new Error('これは元のモデル（v0.1.1）です。振り飛車党プロ版のファイルを選んでください');
-  await store.kvSet(MODELS[kind].key, { version: kind === 'base' ? 'v0.1.1' : m.version, sha: m.sha, blob: new Blob([m.blob]), addedAt: Date.now() });
+  const version = kind === 'base' ? 'v0.1.1' : m.version, blob = new Blob([m.blob]);
+  await store.kvSet(MODELS[kind].key, { version, sha: m.sha, blob, addedAt: Date.now() });
+  keepLater(() => keepModel(kind, { sha: m.sha, version }, blob));
   stop(); cache.clear();
 }
 
@@ -38,7 +66,12 @@ export async function importModel(kind, file) {
 export const canFetchModel = canGetFile;
 export async function fetchModel(onProgress) { await importModel('base', await getModelFile(onProgress)); }
 
-export async function removeModel(kind) { stop(); cache.clear(); await store.del('kv', MODELS[kind].key); }
+export async function removeModel(kind) {
+  stop(); cache.clear();
+  await store.del('kv', MODELS[kind].key);
+  keepLater(() => forgetModel(kind));
+  await keepQueue; // 控えが残って、次の起動で戻ってしまわないように
+}
 
 let worker = null, seq = 0, idle = null;
 const pending = new Map(), cache = new Map();

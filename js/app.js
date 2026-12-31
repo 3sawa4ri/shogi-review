@@ -18,7 +18,7 @@ import { inApp, APP_KIND, canUpdateApp, checkAppUpdate, installAppUpdate, saveFi
 import { renderTasks, homeTaskCard, bindHomeTask } from './views/tasks.js';
 import { loadTasks, saveTasks, loadDays, saveDays } from './tasks.js';
 import { startNotify } from './notify.js';
-import { installedModels, importModel, fetchModel, canFetchModel, removeModel, MODEL_URL } from './human.js';
+import { installedModels, restoreModels, importModel, fetchModel, canFetchModel, removeModel, MODEL_URL } from './human.js';
 import { syncNow, startSync, getSyncConfig, setSyncConfig, clearSyncConfig, restoreSyncConfig, syncState, testRepo } from './sync.js';
 
 applyTheme();
@@ -705,6 +705,7 @@ async function boot() {
   await init();
   const restored = await restoreSyncConfig();
   await seedLegacy();
+  restoreModels(); // 推定選択率のモデルが消えていたら、控えから戻す（待たない）
   startAutoBackup(() => backupData(false));
   startSync(inApp ? APP_KIND : 'Web版');
   if (restored) toast('端末の保存が消えていたので、同期先を戻しました。まもなく同期します');

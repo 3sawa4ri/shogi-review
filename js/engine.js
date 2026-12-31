@@ -55,13 +55,15 @@ class Engine {
       try {
         if (!this.supported()) throw new Error('この画面ではエンジンを動かせません（ページを再読み込みしてください）');
         onProgress('エンジンを読み込んでいます');
+        useWallClock();
         await loadScript(BASE + 'yaneuraou.tsuyou.js');
         const factory = self.YaneuraOu_Tsuyou;
         if (!factory) throw new Error('エンジンの読み込みに失敗しました');
         const wasmBinary = await this._loadWasm();
         const mod = await factory({
           wasmBinary,
-          locateFile: f => BASE + f,
+          // 探索スレッドは、時計をそろえる js/engine-worker.js を通して読み込む
+          locateFile: f => (f.endsWith('.worker.js') ? new URL('./engine-worker.js', import.meta.url).href : BASE + f),
           mainScriptUrlOrBlob: BASE + 'yaneuraou.tsuyou.js',
         });
         onProgress('評価関数を読み込んでいます');
@@ -235,6 +237,11 @@ function parseInfo(line) {
 export function npsText(stats, withKind = true) {
   if (!stats || !stats.nps) return '';
   return `NPS ${stats.nps.toLocaleString('ja-JP')}${withKind && engine.kind ? `（${engine.kind}）` : ''}`;
+}
+
+// エンジンが画面側で測る時刻を Date.now() にそろえる（理由は js/engine-worker.js の頭に書いた）
+function useWallClock() {
+  Object.defineProperty(performance, 'timeOrigin', { configurable: true, get: () => Date.now() - performance.now() });
 }
 
 function loadScript(src) {
